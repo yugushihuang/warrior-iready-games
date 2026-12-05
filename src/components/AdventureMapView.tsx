@@ -70,21 +70,21 @@ export function AdventureMapView({
   return (
     <div className="mx-auto w-full max-w-6xl space-y-5 pb-12">
       {/* Main Full-Bleed Storybook Game Stage featuring Cinderpelt in front */}
-      <section className="relative min-h-[340px] overflow-hidden rounded-3xl border border-[#e6dccf] bg-[#292130] shadow-md sm:min-h-[380px]">
-        {/* Front Cinderpelt Painted Storybook Illustration */}
+      <section className="relative min-h-[340px] overflow-hidden rounded-3xl border border-[#e6dccf] bg-[#faf6f0] shadow-sm sm:min-h-[380px]">
+        {/* Front Cinderpelt Colored-Pencil Illustration */}
         <img
           src={HERO_BANNER_IMG}
-          alt="Cinderpelt, a fluffy dark-gray Warrior Cat with bright blue eyes sitting among golden marigolds and butterflies"
+          alt="Cinderpelt, a fluffy dark-gray Warrior Cat with bright blue eyes sitting on mossy stone among golden marigolds and butterflies"
           referrerPolicy="no-referrer"
           className="absolute inset-0 h-full w-full object-cover object-right"
         />
-        {/* Left-focused Scrim so Cinderpelt on the right stays bright and crystal clear */}
-        <div className="absolute inset-0 bg-gradient-to-r from-[#211929]/90 via-[#211929]/62 via-50% to-transparent" />
+        {/* Warm parchment left scrim so Cinderpelt on the right shines bright and unobstructed */}
+        <div className="absolute inset-0 bg-gradient-to-r from-[#faf6f0]/96 via-[#faf6f0]/80 via-44% to-transparent" />
 
         <div className="relative z-10 flex min-h-[340px] flex-col justify-between px-6 py-8 sm:min-h-[380px] sm:px-10 sm:py-10">
           {/* Left Content Column (keeps right side clear for Cinderpelt!) */}
-          <div className="max-w-lg text-white">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-white/85">
+          <div className="max-w-lg text-[#292130]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-[#6d4c9c]">
               <span>{activeRealm.name}</span>
               <span aria-hidden="true">·</span>
               <span>Level {featuredLevel.id} of 12</span>
@@ -92,14 +92,14 @@ export function AdventureMapView({
               <span>{getGameTypeLabel(featuredLevel.gameType, 'en')}</span>
             </div>
 
-            <h1 className="font-display mt-2 text-3xl font-bold leading-tight text-white sm:text-5xl">
+            <h1 className="font-display mt-2 text-3xl font-bold leading-tight text-[#292130] sm:text-5xl">
               {featuredLevel.title}
             </h1>
 
-            <p className="mt-3 text-base font-medium text-white/95">
+            <p className="mt-3 text-base font-medium text-[#4a3f55]">
               {featuredLevel.goalText}
               {(rewardAccessory || rewardKit) && (
-                <span className="text-[#fde047]">
+                <span className="font-semibold text-[#b4690e]">
                   {' '}
                   · Unlocks {rewardAccessory?.name || rewardKit?.name}
                 </span>
@@ -112,7 +112,7 @@ export function AdventureMapView({
                 <button
                   type="button"
                   onClick={() => onStartLevel(featuredLevel)}
-                  className="inline-flex items-center gap-2.5 whitespace-nowrap rounded-2xl bg-[#d94b75] px-8 py-4 text-base font-bold text-white shadow-lg transition-transform hover:bg-[#be3b62] active:scale-95"
+                  className="inline-flex items-center gap-2.5 whitespace-nowrap rounded-2xl bg-[#d94b75] px-8 py-4 text-base font-bold text-white shadow-md transition-transform hover:bg-[#be3b62] active:scale-95"
                 >
                   <Play className="h-5 w-5 fill-current" />
                   Play Level {featuredLevel.id}
@@ -121,7 +121,7 @@ export function AdventureMapView({
                 <button
                   type="button"
                   onClick={() => onStartLevel(defaultLevel)}
-                  className="inline-flex items-center gap-2.5 whitespace-nowrap rounded-2xl bg-[#d94b75] px-7 py-4 text-base font-bold text-white shadow-lg transition-transform hover:bg-[#be3b62] active:scale-95"
+                  className="inline-flex items-center gap-2.5 whitespace-nowrap rounded-2xl bg-[#d94b75] px-7 py-4 text-base font-bold text-white shadow-md transition-transform hover:bg-[#be3b62] active:scale-95"
                 >
                   <Lock className="h-4 w-4" />
                   Play Level {defaultLevel.id} to Unlock
@@ -131,7 +131,7 @@ export function AdventureMapView({
               <button
                 type="button"
                 onClick={onOpenStudio}
-                className="inline-flex items-center gap-2.5 whitespace-nowrap rounded-2xl border border-white/30 bg-white/15 py-2 pr-4 pl-2 text-sm font-semibold text-white backdrop-blur-xs transition-colors hover:bg-white/25"
+                className="inline-flex items-center gap-2.5 whitespace-nowrap rounded-2xl border border-[#e6dccf] bg-white/90 py-2 pr-4 pl-2 text-sm font-semibold text-[#292130] shadow-xs backdrop-blur-xs transition-colors hover:border-[#d94b75]/50 hover:bg-white"
               >
                 <DressedCatPortrait
                   cat={activeCat}
@@ -147,20 +147,20 @@ export function AdventureMapView({
           </div>
 
           {/* Bottom Quiet Unboxed Progress Bar */}
-          <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-white/85">
+          <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-[#5d5368]">
             <span className="inline-flex items-center gap-1">
-              <Star className="h-3.5 w-3.5 fill-[#fde047] text-[#fde047]" />
-              <span className="font-num font-bold text-white">{totalStars}/36</span> Stars
+              <Star className="h-3.5 w-3.5 fill-[#f59e0b] text-[#d97706]" />
+              <span className="font-num font-bold text-[#292130]">{totalStars}/36</span> Stars
             </span>
             <span aria-hidden="true">·</span>
             <span className="inline-flex items-center gap-1">
-              <Sparkles className="h-3.5 w-3.5 text-[#fde047]" />
-              <span className="font-num font-bold text-white">{progress.starCoins}</span>{' '}
+              <Sparkles className="h-3.5 w-3.5 text-[#c98617]" />
+              <span className="font-num font-bold text-[#292130]">{progress.starCoins}</span>{' '}
               Star Coins
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              <span className="font-num font-bold text-white">
+              <span className="font-num font-bold text-[#292130]">
                 {Object.keys(progress.masteredWords).length}/36
               </span>{' '}
               Words

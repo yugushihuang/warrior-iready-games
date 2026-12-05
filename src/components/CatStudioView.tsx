@@ -4,6 +4,7 @@ import {
   ACCESSORIES,
   ADVENTURE_CATS,
   AdventureProgress,
+  CAT_PORTRAIT_IMAGES,
   COMPANION_KITS,
   CompanionKitItem,
 } from '../data/adventureData';
@@ -214,6 +215,7 @@ export function CatStudioView({
             <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3">
               {ADVENTURE_CATS.map((cat) => {
                 const isSelected = cat.id === activeCat.id;
+                const pencilUrl = CAT_PORTRAIT_IMAGES[cat.id];
                 return (
                   <button
                     key={cat.id}
@@ -228,8 +230,19 @@ export function CatStudioView({
                         : 'border-[#e6dccf] bg-[#faf6f0] hover:border-[#d94b75]/50'
                     }`}
                   >
-                    <CatAvatar cat={cat} className="h-20 w-20" />
-                    <div className="font-display mt-2 text-sm font-bold text-[#292130]">
+                    <div className="h-24 w-24 overflow-hidden rounded-full border border-[#e6dccf] bg-white p-1">
+                      {pencilUrl ? (
+                        <img
+                          src={pencilUrl}
+                          alt={cat.name}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-contain"
+                        />
+                      ) : (
+                        <CatAvatar cat={cat} className="h-full w-full" />
+                      )}
+                    </div>
+                    <div className="font-display mt-2.5 text-sm font-bold text-[#292130]">
                       {cat.name}
                     </div>
                     <div className="text-xs text-[#7f748c]">{cat.clan}</div>

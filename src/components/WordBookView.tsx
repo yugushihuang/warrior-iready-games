@@ -134,7 +134,7 @@ export function WordBookView({ progress, onSkillAnswered }: WordBookViewProps) {
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-[#e6dccf] bg-white px-6 py-5">
         <div>
           <h1 className="font-display text-2xl font-bold text-[#292130]">
-            StarClan Skill Book
+            Warrior Paws Skill Book
           </h1>
           <div className="mt-1 text-sm text-[#5d5368]">
             <span className="font-num font-bold text-[#2c8a67]">

@@ -1,5 +1,15 @@
 import { CATS } from './clansAndCats';
 import { WarriorCat } from '../types';
+import cinderpeltHeroImg from '../assets/images/cinderpelt_pencil_hero_1796513867594.jpg';
+import catCinderpeltImg from '../assets/images/cat_cinderpelt_pencil_1796513867796.jpg';
+import catSpottedleafImg from '../assets/images/cat_spottedleaf_pencil_1796513868820.jpg';
+import catBluestarImg from '../assets/images/cat_bluestar_pencil_1796513869636.jpg';
+import catSilverstreamImg from '../assets/images/cat_silverstream_pencil_1796513870771.jpg';
+import catLeafpoolImg from '../assets/images/cat_leafpool_pencil_1796513871531.jpg';
+import realmSunlitGladeImg from '../assets/images/realm_sunlit_glade_1796442932318.jpg';
+import realmBlossomStreamImg from '../assets/images/realm_blossom_stream_1796442933606.jpg';
+import realmMoonpoolMeadowImg from '../assets/images/realm_moonpool_meadow_1796442932382.jpg';
+import realmSilverpeltPeakImg from '../assets/images/realm_silverpelt_peak_1796442933921.jpg';
 
 export type MiniGameType = 'leap' | 'match' | 'catch';
 export type LangMode = 'en' | 'bi';
@@ -93,8 +103,16 @@ export interface AdventureProgress {
   lang: LangMode;
 }
 
-export const HERO_BANNER_IMG =
-  '/src/assets/images/cinderpelt_front_hero_1796513601425.jpg';
+export const HERO_BANNER_IMG = cinderpeltHeroImg;
+
+export const CAT_PORTRAIT_IMAGES: Record<string, string> = {
+  cinderpelt: catCinderpeltImg,
+  firestar: '/assets/aistudio/image_85cac880.png',
+  spottedleaf: catSpottedleafImg,
+  bluestar: catBluestarImg,
+  silverstream: catSilverstreamImg,
+  leafpool: catLeafpoolImg,
+};
 
 export const REALMS: RealmInfo[] = [
   {
@@ -104,7 +122,7 @@ export const REALMS: RealmInfo[] = [
     zhName: '阳光橡树林',
     subtitle: 'Golden forest trails and sweet marigold clearings',
     zhSubtitle: '洒满阳光的橡树小径与金盏花草地',
-    image: '/src/assets/images/realm_sunlit_glade_1796442932318.jpg',
+    image: realmSunlitGladeImg,
     accentColor: '#2c8a67',
     skyTop: '#fef3c7',
     skyBottom: '#d1fae5',
@@ -117,7 +135,7 @@ export const REALMS: RealmInfo[] = [
     zhName: '樱花溪谷',
     subtitle: 'Sparkling stepping stones beneath pink petals',
     zhSubtitle: '粉色花瓣飘落的清澈溪流与青苔踏脚石',
-    image: '/src/assets/images/realm_blossom_stream_1796442933606.jpg',
+    image: realmBlossomStreamImg,
     accentColor: '#d94b75',
     skyTop: '#fce7f3',
     skyBottom: '#cffafe',
@@ -130,7 +148,7 @@ export const REALMS: RealmInfo[] = [
     zhName: '薰衣草月池',
     subtitle: 'Twilight fireflies glowing beside starry waters',
     zhSubtitle: '暮色萤火虫与星光闪烁的神秘月池',
-    image: '/src/assets/images/realm_moonpool_meadow_1796442932382.jpg',
+    image: realmMoonpoolMeadowImg,
     accentColor: '#6d4c9c',
     skyTop: '#312e81',
     skyBottom: '#6d4c9c',
@@ -143,7 +161,7 @@ export const REALMS: RealmInfo[] = [
     zhName: '银毛星峰',
     subtitle: 'High starry hills under the crescent moon',
     zhSubtitle: '新月与星河丝带环绕的星族山巅',
-    image: '/src/assets/images/realm_silverpelt_peak_1796442933921.jpg',
+    image: realmSilverpeltPeakImg,
     accentColor: '#c98617',
     skyTop: '#1e293b',
     skyBottom: '#475569',
@@ -235,18 +253,11 @@ const EXTRA_HEROINES: WarriorCat[] = [
 
 const FEATURED_CAT_IDS = [
   'cinderpelt',
+  'firestar',
   'spottedleaf',
-  'leafpool',
-  'squirrelflight',
   'bluestar',
   'silverstream',
-  'feathertail',
-  'ivypool',
-  'hollyleaf',
-  'mothwing',
-  'heathertail',
-  'violetshine',
-  'firestar',
+  'leafpool',
 ];
 
 const ALL_CAT_POOL: WarriorCat[] = [...EXTRA_HEROINES, ...CATS];
