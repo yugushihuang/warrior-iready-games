@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #faf6f0;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f3ece2;
+  --border-hairline: #e6dccf;
+  --ink-primary: #292130;
+  --ink-secondary: #5d5368;
+  --ink-muted: #7f748c;
+  --accent-rose: #d94b75;
+  --accent-rose-hover: #be3b62;
+  --accent-emerald: #2c8a67;
+  --accent-gold: #c98617;
+  --accent-plum: #6d4c9c;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: "Fraunces", Georgia, "Times New Roman", serif;
+}
+
+.font-num {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+@keyframes gentleFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes tilePop {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.4;
+  }
+  65% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes hintPulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.09);
+  }
+}
+
+.anim-float {
+  animation: gentleFloat 3.2s ease-in-out infinite;
+}
+
+.anim-pop-in {
+  animation: popIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.anim-tile-pop {
+  animation: tilePop 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.anim-hint-pulse {
+  animation: hintPulse 0.9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-float,
+  .anim-pop-in,
+  .anim-tile-pop,
+  .anim-hint-pulse {
+    animation: none;
+  }
+}

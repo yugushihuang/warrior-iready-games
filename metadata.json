@@ -1,0 +1,8 @@
+{
+  "name": "Warrior i-ready flight ",
+  "description": "An interactive Warrior Cats vocabulary and spelling RPG with 1,210+ adaptive i-Ready Level D–F questions, 5 Clans, 20 custom SVG cats, animated Clan Battles, a Clan Den \u0026 StarClan Kit Hatchery, and a 3-Step Word \u0026 Spelling Detective mentor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
