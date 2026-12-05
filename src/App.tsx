@@ -203,7 +203,7 @@ export default function App() {
             }}
             className="font-display whitespace-nowrap shrink-0 text-xl font-bold tracking-tight text-[#292130]"
           >
-            Warrior Paws
+            Warrior iReady Games
           </button>
 
           {/* Zone 2: Clean single-line text nav links */}

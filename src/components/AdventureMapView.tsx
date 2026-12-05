@@ -69,21 +69,20 @@ export function AdventureMapView({
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-5 pb-12">
-      {/* Main Full-Bleed Storybook Game Stage featuring Cinderpelt in front */}
-      <section className="relative min-h-[340px] overflow-hidden rounded-3xl border border-[#e6dccf] bg-[#faf6f0] shadow-sm sm:min-h-[380px]">
-        {/* Front Cinderpelt Colored-Pencil Illustration */}
+      {/* Main Full-Bleed Storybook Game Stage: Ginger Warrior Cat in Sunlit Oak Forest */}
+      <section className="relative min-h-[340px] overflow-hidden rounded-3xl border border-[#e6dccf] bg-[#fbf7ee] shadow-sm sm:min-h-[390px]">
         <img
           src={HERO_BANNER_IMG}
-          alt="Cinderpelt, a fluffy dark-gray Warrior Cat with bright blue eyes sitting on mossy stone among golden marigolds and butterflies"
+          alt="Colored-pencil ginger tabby Warrior Cat with bright green eyes sitting on a mossy rock in a sunlit oak forest with marigolds and butterflies"
           referrerPolicy="no-referrer"
           className="absolute inset-0 h-full w-full object-cover object-right"
         />
-        {/* Warm parchment left scrim so Cinderpelt on the right shines bright and unobstructed */}
-        <div className="absolute inset-0 bg-gradient-to-r from-[#faf6f0]/96 via-[#faf6f0]/80 via-44% to-transparent" />
+        {/* Soft warm-cream left scrim keeps text crystal clear while the forest and cat stay 100% vibrant */}
+        <div className="absolute inset-0 bg-gradient-to-r from-[#fbf7ee]/95 via-[#fbf7ee]/70 via-38% to-transparent" />
 
-        <div className="relative z-10 flex min-h-[340px] flex-col justify-between px-6 py-8 sm:min-h-[380px] sm:px-10 sm:py-10">
-          {/* Left Content Column (keeps right side clear for Cinderpelt!) */}
-          <div className="max-w-lg text-[#292130]">
+        <div className="relative z-10 flex min-h-[340px] flex-col justify-between px-6 py-8 sm:min-h-[390px] sm:px-10 sm:py-10">
+          {/* Left Content Column */}
+          <div className="max-w-md text-[#292130]">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-[#6d4c9c]">
               <span>{activeRealm.name}</span>
               <span aria-hidden="true">·</span>

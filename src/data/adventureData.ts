@@ -1,6 +1,6 @@
 import { CATS } from './clansAndCats';
 import { WarriorCat } from '../types';
-import cinderpeltHeroImg from '../assets/images/cinderpelt_pencil_hero_1796513867594.jpg';
+import warriorHeroForestImg from '../assets/images/warrior_hero_forest_1796514332559.jpg';
 import catCinderpeltImg from '../assets/images/cat_cinderpelt_pencil_1796513867796.jpg';
 import catSpottedleafImg from '../assets/images/cat_spottedleaf_pencil_1796513868820.jpg';
 import catBluestarImg from '../assets/images/cat_bluestar_pencil_1796513869636.jpg';
@@ -103,7 +103,7 @@ export interface AdventureProgress {
   lang: LangMode;
 }
 
-export const HERO_BANNER_IMG = cinderpeltHeroImg;
+export const HERO_BANNER_IMG = warriorHeroForestImg;
 
 export const CAT_PORTRAIT_IMAGES: Record<string, string> = {
   cinderpelt: catCinderpeltImg,
