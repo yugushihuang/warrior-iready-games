@@ -1,5 +1,5 @@
-import { Compass, Gem, Sparkles } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCcw, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdventureLevel, RealmInfo } from '../../data/adventureData';
 import { playBattleSfx } from '../../utils/audioAndIcon';
 
@@ -10,145 +10,292 @@ interface TreasureHuntGameProps {
   onExit: () => void;
 }
 
-const ROWS = 4;
-const COLS = 5;
-const TREASURE_GOAL = 5;
-const ROUND_SECONDS = 60;
+const GRID_W = 16;
+const GRID_H = 12;
+const SILENT_ROUND_MS = 60_000;
 
-const TREASURE_NAMES = [
-  'Moonstone Crystal',
-  'Silver Pearl Shell',
-  'Golden Oak Acorn',
-  'StarClan Feather',
-  'Honeycomb Relic',
-];
-
-interface TileState {
-  idx: number;
-  hasTreasure: boolean;
-  treasureName?: string;
-  dug: boolean;
-  hint?: 'hot' | 'warm' | 'cool';
+interface Point {
+  x: number;
+  y: number;
 }
 
-function createClearing(): TileState[] {
-  const total = ROWS * COLS;
-  const indices = Array.from({ length: total }, (_, i) => i);
-  for (let i = indices.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [indices[i], indices[j]] = [indices[j], indices[i]];
+function randomFood(snake: Point[]): Point {
+  for (let tries = 0; tries < 80; tries++) {
+    const pt = {
+      x: Math.floor(Math.random() * GRID_W),
+      y: Math.floor(Math.random() * GRID_H),
+    };
+    if (!snake.some((s) => s.x === pt.x && s.y === pt.y)) return pt;
   }
-  const treasureSet = new Map<number, string>();
-  indices.slice(0, TREASURE_GOAL).forEach((pos, i) => {
-    treasureSet.set(pos, TREASURE_NAMES[i % TREASURE_NAMES.length]);
-  });
-  return Array.from({ length: total }, (_, idx) => ({
-    idx,
-    hasTreasure: treasureSet.has(idx),
-    treasureName: treasureSet.get(idx),
-    dug: false,
-  }));
+  return { x: 2, y: 2 };
 }
 
-function calcNearestDistance(idx: number, tiles: TileState[]): number {
-  const r1 = Math.floor(idx / COLS);
-  const c1 = idx % COLS;
-  let best = 99;
-  for (const t of tiles) {
-    if (t.hasTreasure && !t.dug) {
-      const r2 = Math.floor(t.idx / COLS);
-      const c2 = t.idx % COLS;
-      const dist = Math.abs(r1 - r2) + Math.abs(c1 - c2);
-      if (dist < best) best = dist;
-    }
-  }
-  return best;
-}
-
-export function TreasureHuntGame({
-  level,
-  realm,
-  onGoalReached,
-  onExit,
-}: TreasureHuntGameProps) {
-  const [tiles, setTiles] = useState<TileState[]>(() => createClearing());
-  const [foundCount, setFoundCount] = useState(0);
-  const [scentTip, setScentTip] = useState(
-    'Tap mossy forest spots to sniff out 5 hidden StarClan treasures!'
-  );
-  const [secondsLeft, setSecondsLeft] = useState(ROUND_SECONDS);
+export function TreasureHuntGame({ level, realm, onGoalReached, onExit }: TreasureHuntGameProps) {
+  const goalBerries = Math.max(10, level.targetCount);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [eaten, setEaten] = useState(0);
   const [status, setStatus] = useState<'playing' | 'won'>('playing');
 
-  const foundCountRef = useRef(0);
-  const hasCompletedRef = useRef(false);
-  const goalTimeoutRef = useRef<number | null>(null);
+  const finishedRef = useRef(false);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
-  const finishRound = (stars: number) => {
-    if (hasCompletedRef.current) return;
-    hasCompletedRef.current = true;
-    setStatus('won');
-    playBattleSfx('victory');
-    goalTimeoutRef.current = window.setTimeout(() => onGoalReached(stars), 800);
-  };
+  const simRef = useRef({
+    snake: [
+      { x: 7, y: 6 },
+      { x: 6, y: 6 },
+      { x: 5, y: 6 },
+    ] as Point[],
+    dir: { x: 1, y: 0 },
+    nextDir: { x: 1, y: 0 },
+    food: { x: 11, y: 6 } as Point,
+    goldenFood: null as Point | null,
+    eaten: 0,
+    stepAcc: 0,
+  });
 
-  useEffect(() => {
-    return () => {
-      if (goalTimeoutRef.current !== null) window.clearTimeout(goalTimeoutRef.current);
-    };
-  }, []);
+  const finishRound = useCallback(
+    (score: number) => {
+      if (finishedRef.current) return;
+      finishedRef.current = true;
+      setStatus('won');
+      playBattleSfx('victory');
+      const stars = score >= goalBerries ? 3 : score >= Math.ceil(goalBerries * 0.5) ? 2 : 1;
+      window.setTimeout(() => onGoalReached(stars), 850);
+    },
+    [goalBerries, onGoalReached]
+  );
 
+  // Silent 60s background pacing
   useEffect(() => {
     if (status !== 'playing') return;
-    const id = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [status]);
+    const id = window.setTimeout(() => finishRound(simRef.current.eaten), SILENT_ROUND_MS);
+    return () => window.clearTimeout(id);
+  }, [status, finishRound]);
+
+  const setDirection = useCallback((dx: number, dy: number) => {
+    const s = simRef.current;
+    // Prevent 180-degree self-reversal
+    if (s.dir.x === -dx && s.dir.y === -dy) return;
+    s.nextDir = { x: dx, y: dy };
+  }, []);
+
+  const resetGame = () => {
+    finishedRef.current = false;
+    const startSnake = [
+      { x: 7, y: 6 },
+      { x: 6, y: 6 },
+      { x: 5, y: 6 },
+    ];
+    simRef.current = {
+      snake: startSnake,
+      dir: { x: 1, y: 0 },
+      nextDir: { x: 1, y: 0 },
+      food: randomFood(startSnake),
+      goldenFood: null,
+      eaten: 0,
+      stepAcc: 0,
+    };
+    setEaten(0);
+    setStatus('playing');
+  };
 
   useEffect(() => {
-    if (status === 'playing' && secondsLeft === 0) {
-      const f = foundCountRef.current;
-      const stars = f >= 4 ? 3 : f >= 2 ? 2 : 1;
-      finishRound(stars);
-    }
-  }, [status, secondsLeft]);
-
-  const handleDig = (idx: number) => {
-    if (status !== 'playing' || tiles[idx].dug || hasCompletedRef.current) return;
-    const target = tiles[idx];
-
-    if (target.hasTreasure) {
-      const nextFound = foundCount + 1;
-      foundCountRef.current = nextFound;
-      setFoundCount(nextFound);
-      setTiles((prev) => prev.map((t) => (t.idx === idx ? { ...t, dug: true } : t)));
-      setScentTip(`Hooray! You dug up the ${target.treasureName}!`);
-
-      if (nextFound >= TREASURE_GOAL) {
-        finishRound(3);
-      } else {
-        playBattleSfx('victory');
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowUp' || e.key === 'w') {
+        e.preventDefault();
+        setDirection(0, -1);
+      } else if (e.key === 'ArrowDown' || e.key === 's') {
+        e.preventDefault();
+        setDirection(0, 1);
+      } else if (e.key === 'ArrowLeft' || e.key === 'a') {
+        e.preventDefault();
+        setDirection(-1, 0);
+      } else if (e.key === 'ArrowRight' || e.key === 'd') {
+        e.preventDefault();
+        setDirection(1, 0);
       }
-    } else {
-      const dist = calcNearestDistance(idx, tiles);
-      const hint: 'hot' | 'warm' | 'cool' = dist <= 1 ? 'hot' : dist === 2 ? 'warm' : 'cool';
-      playBattleSfx('correct');
-      setTiles((prev) =>
-        prev.map((t) => (t.idx === idx ? { ...t, dug: true, hint } : t))
-      );
-      setScentTip(
-        hint === 'hot'
-          ? 'BURNING HOT! A hidden treasure is right next door!'
-          : hint === 'warm'
-            ? 'Warm scent! A treasure is just two paw-steps away!'
-            : 'Cool breeze—sniff a different corner of the clearing!'
-      );
-    }
-  };
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [setDirection]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(320, Math.round(rect.width * dpr));
+      canvas.height = Math.max(260, Math.round(rect.height * dpr));
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
+    resize();
+
+    let rafId = 0;
+    let last = performance.now();
+
+    const loop = (now: number) => {
+      rafId = requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = canvas.width / dpr;
+      const h = canvas.height / dpr;
+      const s = simRef.current;
+
+      if (!finishedRef.current) {
+        const diffScale = Math.max(0.55, Math.min(1.4, level.speedScale));
+        const baseInterval = 0.285 / diffScale;
+        const stepInterval = Math.max(0.145, baseInterval - s.eaten * 0.0025);
+        s.stepAcc += dt;
+        if (s.stepAcc >= stepInterval) {
+          s.stepAcc -= stepInterval;
+          s.dir = { ...s.nextDir };
+
+          // Kid-friendly wrap-around meadow borders!
+          const head = s.snake[0];
+          const nx = (head.x + s.dir.x + GRID_W) % GRID_W;
+          const ny = (head.y + s.dir.y + GRID_H) % GRID_H;
+          const newHead = { x: nx, y: ny };
+
+          // Gentle tail trim instead of harsh game-over if biting own tail
+          const selfHitIdx = s.snake.findIndex((seg) => seg.x === nx && seg.y === ny);
+          if (selfHitIdx > 0) {
+            s.snake = s.snake.slice(0, selfHitIdx);
+            playBattleSfx('hurt');
+          }
+
+          s.snake.unshift(newHead);
+
+          if (nx === s.food.x && ny === s.food.y) {
+            s.eaten += 1;
+            setEaten(s.eaten);
+            playBattleSfx('correct');
+            s.food = randomFood(s.snake);
+            if (s.eaten % 4 === 0 && !s.goldenFood) {
+              s.goldenFood = randomFood(s.snake);
+            }
+            if (s.eaten >= goalBerries) {
+              finishRound(s.eaten);
+            }
+          } else if (s.goldenFood && nx === s.goldenFood.x && ny === s.goldenFood.y) {
+            s.eaten += 2;
+            setEaten(s.eaten);
+            playBattleSfx('victory');
+            s.goldenFood = null;
+            if (s.eaten >= goalBerries) {
+              finishRound(s.eaten);
+            }
+          } else {
+            s.snake.pop();
+          }
+        }
+      }
+
+      // RENDER SUNLIT MEADOW KITTEN PARADE SNAKE
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      const cell = Math.min((w - 20) / GRID_W, (h - 20) / GRID_H);
+      const boardW = cell * GRID_W;
+      const boardH = cell * GRID_H;
+      const ox = (w - boardW) / 2;
+      const oy = (h - boardH) / 2;
+
+      ctx.fillStyle = '#3b6e44';
+      ctx.fillRect(0, 0, w, h);
+
+      // Checkerboard sunlit grass meadow
+      for (let r = 0; r < GRID_H; r++) {
+        for (let c = 0; c < GRID_W; c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#86c67c' : '#78ba6e';
+          ctx.fillRect(ox + c * cell, oy + r * cell, cell + 0.5, cell + 0.5);
+        }
+      }
+
+      // Berry Food
+      const fx = ox + (s.food.x + 0.5) * cell;
+      const fy = oy + (s.food.y + 0.5) * cell;
+      const pulse = 1 + Math.sin(now / 170) * 0.1;
+      ctx.fillStyle = '#e11d48';
+      ctx.beginPath();
+      ctx.arc(fx, fy, cell * 0.36 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.ellipse(fx + 3, fy - cell * 0.32, cell * 0.18, cell * 0.09, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bonus Golden Starfish (+2)
+      if (s.goldenFood) {
+        const gx = ox + (s.goldenFood.x + 0.5) * cell;
+        const gy = oy + (s.goldenFood.y + 0.5) * cell;
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(gx, gy, cell * 0.4 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#78350f';
+        ctx.font = `bold ${Math.round(cell * 0.45)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('★', gx, gy + 1);
+      }
+
+      // Trailing Kitten Parade (Tail -> Head)
+      const kitColors = ['#f59e0b', '#fb923c', '#f472b6', '#a78bfa', '#38bdf8'];
+      for (let i = s.snake.length - 1; i >= 0; i--) {
+        const seg = s.snake[i];
+        const sx = ox + (seg.x + 0.5) * cell;
+        const sy = oy + (seg.y + 0.5) * cell;
+        const r = i === 0 ? cell * 0.45 : cell * 0.37;
+
+        ctx.fillStyle = i === 0 ? '#ea580c' : kitColors[i % kitColors.length];
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cute cat ears on leader head!
+        if (i === 0) {
+          ctx.beginPath();
+          ctx.moveTo(sx - r * 0.7, sy - r * 0.4);
+          ctx.lineTo(sx - r * 0.85, sy - r * 1.15);
+          ctx.lineTo(sx - r * 0.15, sy - r * 0.8);
+          ctx.moveTo(sx + r * 0.7, sy - r * 0.4);
+          ctx.lineTo(sx + r * 0.85, sy - r * 1.15);
+          ctx.lineTo(sx + r * 0.15, sy - r * 0.8);
+          ctx.fill();
+          // Eyes
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(sx - r * 0.32, sy - r * 0.08, r * 0.22, 0, Math.PI * 2);
+          ctx.arc(sx + r * 0.32, sy - r * 0.08, r * 0.22, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#1f1626';
+          ctx.beginPath();
+          ctx.arc(sx - r * 0.32 + s.dir.x * 2, sy - r * 0.08 + s.dir.y * 2, r * 0.11, 0, Math.PI * 2);
+          ctx.arc(sx + r * 0.32 + s.dir.x * 2, sy - r * 0.08 + s.dir.y * 2, r * 0.11, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [finishRound, goalBerries]);
 
   return (
     <div className="flex w-full flex-1 flex-col">
-      {/* Top HUD */}
+      {/* Top HUD — Zero Timer */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e6dccf] bg-white px-5 py-3">
         <div>
           <div className="text-xs font-medium text-[#7f748c]">
@@ -157,14 +304,22 @@ export function TreasureHuntGame({
           <h2 className="font-display text-xl font-bold text-[#292130]">{level.title}</h2>
         </div>
 
-        <div className="flex items-center gap-5">
-          <div className="flex items-center gap-1.5 text-sm font-bold text-[#c98617]">
-            <Gem className="h-4 w-4" />
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-1.5 text-sm font-bold text-[#2c8a67]">
+            <Sparkles className="h-4 w-4 text-[#c98617]" />
             <span className="font-num text-base">
-              {foundCount}/{TREASURE_GOAL} Found
+              {eaten}/{goalBerries} Berries
             </span>
           </div>
 
+          <button
+            type="button"
+            onClick={resetGame}
+            aria-label="Restart"
+            className="rounded-xl border border-[#e6dccf] bg-[#faf6f0] p-2 text-[#5d5368] hover:bg-[#f3ece2]"
+          >
+            <RotateCcw className="h-4 w-4" />
+          </button>
           <button
             type="button"
             onClick={onExit}
@@ -175,77 +330,71 @@ export function TreasureHuntGame({
         </div>
       </div>
 
-      {/* Clearing Grid */}
-      <div className="relative flex flex-1 flex-col items-center justify-center rounded-3xl border border-[#e6dccf] bg-[#f3ece2] p-5 sm:p-7">
-        <div className="mb-4 flex items-center gap-2 rounded-2xl border border-[#e6dccf] bg-white px-5 py-3 text-sm font-bold text-[#292130] shadow-xs">
-          <Compass className="h-5 w-5 text-[#2c8a67]" />
-          <span>{scentTip}</span>
+      {/* Snake Meadow + Tactile D-Pad */}
+      <div className="relative flex flex-1 flex-col items-center gap-4 rounded-3xl border border-[#e6dccf] bg-[#3b6e44] p-4 shadow-sm lg:flex-row">
+        <div
+          onPointerDown={(e) => {
+            swipeStartRef.current = { x: e.clientX, y: e.clientY };
+          }}
+          onPointerUp={(e) => {
+            if (!swipeStartRef.current) return;
+            const dx = e.clientX - swipeStartRef.current.x;
+            const dy = e.clientY - swipeStartRef.current.y;
+            swipeStartRef.current = null;
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return;
+            if (Math.abs(dx) > Math.abs(dy)) setDirection(dx > 0 ? 1 : -1, 0);
+            else setDirection(0, dy > 0 ? 1 : -1);
+          }}
+          className="relative min-h-[340px] w-full flex-1 overflow-hidden rounded-2xl touch-none"
+        >
+          <canvas ref={canvasRef} className="block h-full w-full select-none" />
         </div>
 
-        <div className="grid w-full max-w-4xl grid-cols-5 gap-3 sm:gap-4">
-          {tiles.map((t) => {
-            if (t.dug && t.hasTreasure) {
-              return (
-                <div
-                  key={t.idx}
-                  className="anim-tile-pop flex aspect-[4/3.4] flex-col items-center justify-center rounded-2xl border-2 border-[#c98617] bg-[#fef3c7] p-2 text-center shadow-sm"
-                >
-                  <Gem className="h-8 w-8 text-[#c98617]" />
-                  <span className="mt-1 text-xs font-bold leading-tight text-[#292130]">
-                    {t.treasureName}
-                  </span>
-                </div>
-              );
-            }
-            if (t.dug) {
-              const badgeColor =
-                t.hint === 'hot'
-                  ? 'border-[#d94b75]/50 bg-[#fff1f4] text-[#d94b75]'
-                  : t.hint === 'warm'
-                    ? 'border-[#f59e0b]/50 bg-[#fffbeb] text-[#b4690e]'
-                    : 'border-[#e6dccf] bg-white/80 text-[#7f748c]';
-              return (
-                <div
-                  key={t.idx}
-                  className={`flex aspect-[4/3.4] flex-col items-center justify-center rounded-2xl border-2 p-2 text-center ${badgeColor}`}
-                >
-                  <span className="font-display text-sm font-bold uppercase">
-                    {t.hint === 'hot' ? 'Hot!' : t.hint === 'warm' ? 'Warm' : 'Cool'}
-                  </span>
-                  <span className="mt-0.5 text-[11px] font-medium">
-                    {t.hint === 'hot'
-                      ? 'Right next door'
-                      : t.hint === 'warm'
-                        ? 'Nearby'
-                        : 'Try elsewhere'}
-                  </span>
-                </div>
-              );
-            }
-            return (
-              <button
-                key={t.idx}
-                type="button"
-                onClick={() => handleDig(t.idx)}
-                className="flex aspect-[4/3.4] flex-col items-center justify-center rounded-2xl border-2 border-[#2c8a67]/40 bg-gradient-to-br from-[#3f7d4d] to-[#2c6648] p-2 text-white shadow-sm transition-transform hover:scale-[1.03] active:scale-95"
-              >
-                <Sparkles className="h-6 w-6 text-[#fde047]" />
-                <span className="mt-1 text-xs font-bold text-white/90">Sniff &amp; Dig</span>
-              </button>
-            );
-          })}
+        {/* Big Touch-Friendly D-Pad */}
+        <div className="flex shrink-0 flex-col items-center gap-2 rounded-2xl bg-black/20 p-3 text-white">
+          <div className="text-xs font-semibold text-white/90">Swipe or Tap Arrows</div>
+          <button
+            type="button"
+            onPointerDown={() => setDirection(0, -1)}
+            aria-label="Up"
+            className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-[#292130] shadow-md active:scale-95"
+          >
+            <ArrowUp className="h-6 w-6" />
+          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onPointerDown={() => setDirection(-1, 0)}
+              aria-label="Left"
+              className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-[#292130] shadow-md active:scale-95"
+            >
+              <ArrowLeft className="h-6 w-6" />
+            </button>
+            <button
+              type="button"
+              onPointerDown={() => setDirection(0, 1)}
+              aria-label="Down"
+              className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-[#292130] shadow-md active:scale-95"
+            >
+              <ArrowDown className="h-6 w-6" />
+            </button>
+            <button
+              type="button"
+              onPointerDown={() => setDirection(1, 0)}
+              aria-label="Right"
+              className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-[#292130] shadow-md active:scale-95"
+            >
+              <ArrowRight className="h-6 w-6" />
+            </button>
+          </div>
         </div>
 
         {status === 'won' && (
-          <div className="absolute inset-0 flex items-center justify-center rounded-3xl bg-[#292130]/55 p-6 backdrop-blur-xs">
-            <div className="anim-pop-in w-full max-w-md rounded-3xl border border-[#e6dccf] bg-white p-7 text-center shadow-xl">
-              <div className="text-xs font-bold text-[#2c8a67]">Master Forest Tracker!</div>
-              <h3 className="font-display mt-1 text-2xl font-bold text-[#292130]">
-                StarClan Word Gate Appears!
-              </h3>
-              <p className="mt-2 text-sm text-[#5d5368]">
-                Every StarClan treasure found! Opening your StarClan Word Gate…
-              </p>
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35">
+            <div className="rounded-3xl border border-[#e6dccf] bg-white px-8 py-5 text-center shadow-xl">
+              <div className="font-display text-2xl font-bold text-[#2c8a67]">
+                Kitten Parade Champion!
+              </div>
             </div>
           </div>
         )}

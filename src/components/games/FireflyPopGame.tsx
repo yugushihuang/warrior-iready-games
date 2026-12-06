@@ -1,5 +1,5 @@
-import { Sparkles } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { RotateCcw, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdventureLevel, RealmInfo } from '../../data/adventureData';
 import { playBattleSfx } from '../../utils/audioAndIcon';
 
@@ -10,286 +10,255 @@ interface FireflyPopGameProps {
   onExit: () => void;
 }
 
-interface Bubble {
-  id: number;
-  x: number;
-  y: number;
-  r: number;
-  vy: number;
-  sway: number;
-  kind: 'pink' | 'gold' | 'rainbow' | 'storm';
+interface BlockPiece {
+  id: string;
+  cells: [number, number][]; // [row, col]
   color: string;
+  border: string;
 }
 
-interface PopRing {
-  x: number;
-  y: number;
-  r: number;
-  life: number;
-  color: string;
-  label: string;
+const GRID_SIZE = 8;
+const SILENT_ROUND_MS = 60_000;
+
+const PIECE_TEMPLATES: { cells: [number, number][]; color: string; border: string }[] = [
+  { cells: [[0, 0]], color: '#facc15', border: '#ca8a04' },
+  { cells: [[0, 0], [0, 1]], color: '#38bdf8', border: '#0284c7' },
+  { cells: [[0, 0], [1, 0]], color: '#38bdf8', border: '#0284c7' },
+  { cells: [[0, 0], [0, 1], [0, 2]], color: '#f472b6', border: '#db2777' },
+  { cells: [[0, 0], [1, 0], [2, 0]], color: '#f472b6', border: '#db2777' },
+  { cells: [[0, 0], [0, 1], [1, 0], [1, 1]], color: '#a855f7', border: '#7e22ce' },
+  { cells: [[0, 0], [1, 0], [1, 1]], color: '#34d399', border: '#059669' },
+  { cells: [[0, 0], [0, 1], [1, 0]], color: '#fb923c', border: '#ea580c' },
+  { cells: [[0, 0], [0, 1], [0, 2], [0, 3]], color: '#f43f5e', border: '#be123c' },
+  { cells: [[0, 0], [0, 1], [0, 2], [1, 1]], color: '#818cf8', border: '#4f46e5' },
+];
+
+function makeStarterGrid(): (string | null)[][] {
+  const g: (string | null)[][] = Array.from({ length: GRID_SIZE }, () =>
+    Array.from({ length: GRID_SIZE }, () => null)
+  );
+  // Seed a fun near-complete row & column so kids get an awesome Block Blast clear right away!
+  const starterColors = ['#f472b6', '#38bdf8', '#a855f7', '#34d399', '#fb923c'];
+  for (let c = 0; c < 6; c++) {
+    g[4][c] = starterColors[c % starterColors.length];
+  }
+  for (let r = 1; r < 6; r++) {
+    if (r !== 3) g[r][3] = starterColors[(r + 2) % starterColors.length];
+  }
+  return g;
 }
 
-const CANVAS_W = 900;
-const CANVAS_H = 480;
-const ROUND_SECONDS = 60;
-let nextBubbleId = 1;
-
-export function FireflyPopGame({
-  level,
-  realm,
-  onGoalReached,
-  onExit,
-}: FireflyPopGameProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const bgRef = useRef<HTMLImageElement | null>(null);
-
-  const targetPoints = Math.max(20, level.targetCount + 8);
-  const [score, setScore] = useState(0);
-  const [combo, setCombo] = useState(0);
-  const [secondsLeft, setSecondsLeft] = useState(ROUND_SECONDS);
-  const [phase, setPhase] = useState<'playing' | 'won'>('playing');
-
-  const refState = useRef({
-    tick: 0,
-    score: 0,
-    combo: 0,
-    spawnTimer: 10,
-    bubbles: [] as Bubble[],
-    rings: [] as PopRing[],
-    running: true,
+function canPlace(grid: (string | null)[][], piece: BlockPiece, baseR: number, baseC: number): boolean {
+  return piece.cells.every(([dr, dc]) => {
+    const nr = baseR + dr;
+    const nc = baseC + dc;
+    return nr >= 0 && nr < GRID_SIZE && nc >= 0 && nc < GRID_SIZE && grid[nr][nc] === null;
   });
+}
 
-  const hasCompletedRef = useRef(false);
-  const goalTimeoutRef = useRef<number | null>(null);
+function generateTray(grid: (string | null)[][], nonce: number): (BlockPiece | null)[] {
+  const pieces: BlockPiece[] = [];
+  for (let i = 0; i < 3; i++) {
+    // Prefer pieces that can actually fit on the current board!
+    const shuffled = [...PIECE_TEMPLATES].sort(() => Math.random() - 0.5);
+    let chosen = shuffled[0];
+    for (const cand of shuffled) {
+      const test: BlockPiece = { id: `t_${nonce}_${i}`, ...cand };
+      let fits = false;
+      for (let r = 0; r < GRID_SIZE && !fits; r++) {
+        for (let c = 0; c < GRID_SIZE && !fits; c++) {
+          if (canPlace(grid, test, r, c)) fits = true;
+        }
+      }
+      if (fits) {
+        chosen = cand;
+        break;
+      }
+    }
+    pieces.push({ id: `p_${nonce}_${i}`, ...chosen });
+  }
+  return pieces;
+}
 
-  const finishRound = (stars: number) => {
-    if (hasCompletedRef.current) return;
-    hasCompletedRef.current = true;
-    refState.current.running = false;
-    setPhase('won');
-    playBattleSfx('victory');
-    goalTimeoutRef.current = window.setTimeout(() => onGoalReached(stars), 800);
+export function FireflyPopGame({ level, realm, onGoalReached, onExit }: FireflyPopGameProps) {
+  const goalLines = Math.max(4, level.targetCount);
+  const [grid, setGrid] = useState<(string | null)[][]>(() => makeStarterGrid());
+  const [tray, setTray] = useState<(BlockPiece | null)[]>(() => generateTray(makeStarterGrid(), 1));
+  const [selectedIdx, setSelectedIdx] = useState<number>(0);
+  const [hoverCell, setHoverCell] = useState<[number, number] | null>(null);
+  const [linesCleared, setLinesCleared] = useState(0);
+  const [blastBanner, setBlastBanner] = useState<string | null>(null);
+  const [flashingCells, setFlashingCells] = useState<Set<string>>(new Set());
+  const [status, setStatus] = useState<'playing' | 'won'>('playing');
+
+  const finishedRef = useRef(false);
+  const linesRef = useRef(0);
+  const trayNonceRef = useRef(2);
+
+  const finishRound = useCallback(
+    (cleared: number) => {
+      if (finishedRef.current) return;
+      finishedRef.current = true;
+      setStatus('won');
+      playBattleSfx('victory');
+      const stars = cleared >= goalLines ? 3 : cleared >= Math.ceil(goalLines * 0.5) ? 2 : 1;
+      window.setTimeout(() => onGoalReached(stars), 850);
+    },
+    [goalLines, onGoalReached]
+  );
+
+  // Silent 60s background pacing
+  useEffect(() => {
+    if (status !== 'playing') return;
+    const id = window.setTimeout(() => finishRound(linesRef.current), SILENT_ROUND_MS);
+    return () => window.clearTimeout(id);
+  }, [status, finishRound]);
+
+  const activePiece = tray[selectedIdx] ?? null;
+
+  const previewSet = useMemo(() => {
+    const s = new Set<string>();
+    if (!activePiece || !hoverCell) return { set: s, valid: false };
+    const [r, c] = hoverCell;
+    const valid = canPlace(grid, activePiece, r, c);
+    activePiece.cells.forEach(([dr, dc]) => {
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr >= 0 && nr < GRID_SIZE && nc >= 0 && nc < GRID_SIZE) {
+        s.add(`${nr},${nc}`);
+      }
+    });
+    return { set: s, valid };
+  }, [activePiece, hoverCell, grid]);
+
+  const handleReset = () => {
+    finishedRef.current = false;
+    linesRef.current = 0;
+    const fresh = makeStarterGrid();
+    setGrid(fresh);
+    setTray(generateTray(fresh, trayNonceRef.current++));
+    setSelectedIdx(0);
+    setHoverCell(null);
+    setLinesCleared(0);
+    setBlastBanner(null);
+    setStatus('playing');
   };
 
-  useEffect(() => {
-    return () => {
-      if (goalTimeoutRef.current !== null) window.clearTimeout(goalTimeoutRef.current);
-    };
-  }, []);
+  const handleCellTap = (r: number, c: number) => {
+    if (finishedRef.current || !activePiece) return;
 
-  useEffect(() => {
-    const img = new Image();
-    img.src = realm.image;
-    bgRef.current = img;
-  }, [realm.image]);
-
-  useEffect(() => {
-    if (phase !== 'playing') return;
-    const id = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [phase]);
-
-  useEffect(() => {
-    if (phase === 'playing' && secondsLeft === 0) {
-      const ratio = refState.current.score / targetPoints;
-      const stars = ratio >= 0.85 ? 3 : ratio >= 0.45 ? 2 : 1;
-      finishRound(stars);
-    }
-  }, [phase, secondsLeft, targetPoints]);
-
-  useEffect(() => {
-    let rafId = 0;
-
-    const loop = () => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      const s = refState.current;
-
-      if (s.running) {
-        s.tick += 1;
-        s.spawnTimer -= 1;
-        if (s.spawnTimer <= 0 && s.bubbles.length < 16) {
-          const roll = Math.random();
-          const kind: Bubble['kind'] =
-            roll < 0.14
-              ? 'storm'
-              : roll < 0.3
-                ? 'rainbow'
-                : roll < 0.62
-                  ? 'gold'
-                  : 'pink';
-          const palette: Record<Bubble['kind'], string> = {
-            pink: '#f472b6',
-            gold: '#fbbf24',
-            rainbow: '#38bdf8',
-            storm: '#475569',
-          };
-          s.bubbles.push({
-            id: nextBubbleId++,
-            x: 65 + Math.random() * (CANVAS_W - 130),
-            y: CANVAS_H + 36,
-            r: kind === 'rainbow' ? 30 : kind === 'gold' ? 34 : 38,
-            vy: (1.5 + Math.random() * 1.4) * level.speedScale,
-            sway: Math.random() * 6,
-            kind,
-            color: palette[kind],
-          });
-          s.spawnTimer = Math.max(16, Math.floor(28 / level.speedScale));
+    // Smart snap: if exact cell doesn't fit, try shifting by piece center/origin so iPad taps feel effortless!
+    let placeR = r;
+    let placeC = c;
+    if (!canPlace(grid, activePiece, placeR, placeC)) {
+      let found = false;
+      for (const [dr, dc] of activePiece.cells) {
+        if (canPlace(grid, activePiece, r - dr, c - dc)) {
+          placeR = r - dr;
+          placeC = c - dc;
+          found = true;
+          break;
         }
-
-        for (const b of s.bubbles) {
-          b.y -= b.vy;
-          b.x += Math.sin(s.tick * 0.04 + b.sway) * 0.9;
-        }
-        s.bubbles = s.bubbles.filter((b) => b.y > -50);
-
-        for (const rg of s.rings) {
-          rg.r += 2.2;
-          rg.life -= 1;
-        }
-        s.rings = s.rings.filter((rg) => rg.life > 0);
       }
-
-      // Draw backdrop
-      ctx.fillStyle = realm.skyTop;
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-      if (bgRef.current && bgRef.current.complete && bgRef.current.naturalWidth > 0) {
-        ctx.save();
-        ctx.globalAlpha = 0.78;
-        ctx.drawImage(bgRef.current, 0, 0, CANVAS_W, CANVAS_H);
-        ctx.restore();
-      }
-
-      // Soft twilight overlay so glowing bubbles pop vividly
-      ctx.fillStyle = 'rgba(35, 26, 43, 0.25)';
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-
-      // Draw glowing bubbles
-      for (const b of s.bubbles) {
-        ctx.save();
-        ctx.translate(b.x, b.y);
-
-        const grad = ctx.createRadialGradient(-b.r * 0.3, -b.r * 0.3, 4, 0, 0, b.r);
-        if (b.kind === 'storm') {
-          grad.addColorStop(0, '#94a3b8');
-          grad.addColorStop(1, '#1e293b');
-        } else if (b.kind === 'rainbow') {
-          grad.addColorStop(0, '#ffffff');
-          grad.addColorStop(0.45, '#c084fc');
-          grad.addColorStop(1, '#38bdf8');
-        } else {
-          grad.addColorStop(0, '#ffffff');
-          grad.addColorStop(0.55, b.color);
-          grad.addColorStop(1, b.color);
-        }
-
-        ctx.globalAlpha = 0.9;
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(0, 0, b.r, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.lineWidth = 2.6;
-        ctx.strokeStyle = b.kind === 'storm' ? '#0f172a' : 'rgba(255,255,255,0.85)';
-        ctx.stroke();
-
-        // Glossy highlight
-        ctx.fillStyle = 'rgba(255,255,255,0.65)';
-        ctx.beginPath();
-        ctx.ellipse(-b.r * 0.32, -b.r * 0.32, b.r * 0.22, b.r * 0.12, -0.6, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Center star or cloud mark
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 16px "Plus Jakarta Sans", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(
-          b.kind === 'storm' ? '✕' : b.kind === 'rainbow' ? '+3' : b.kind === 'gold' ? '+2' : '★',
-          0,
-          1
-        );
-        ctx.restore();
-      }
-
-      // Draw pop rings
-      for (const rg of s.rings) {
-        ctx.save();
-        ctx.globalAlpha = rg.life / 22;
-        ctx.strokeStyle = rg.color;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 18px "Plus Jakarta Sans", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(rg.label, rg.x, rg.y - 10);
-        ctx.restore();
-      }
-
-      rafId = requestAnimationFrame(loop);
-    };
-
-    rafId = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafId);
-  }, [level.speedScale, realm]);
-
-  const handleTap = (clientX: number, clientY: number) => {
-    const canvas = canvasRef.current;
-    const s = refState.current;
-    if (!canvas || !s.running) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = ((clientX - rect.left) / rect.width) * CANVAS_W;
-    const y = ((clientY - rect.top) / rect.height) * CANVAS_H;
-
-    // Check top-most bubble hit (generous iPad tap hitbox!)
-    for (let i = s.bubbles.length - 1; i >= 0; i--) {
-      const b = s.bubbles[i];
-      const dx = x - b.x;
-      const dy = y - b.y;
-      if (dx * dx + dy * dy <= (b.r + 12) * (b.r + 12)) {
-        s.bubbles.splice(i, 1);
-        if (b.kind === 'storm') {
-          s.combo = 0;
-          s.score = Math.max(0, s.score - 2);
-          setCombo(0);
-          setScore(s.score);
-          playBattleSfx('hurt');
-          s.rings.push({ x: b.x, y: b.y, r: b.r, life: 22, color: '#f43f5e', label: 'Oops -2' });
-        } else {
-          const pts = b.kind === 'rainbow' ? 3 : b.kind === 'gold' ? 2 : 1;
-          s.combo += 1;
-          s.score = Math.min(targetPoints, s.score + pts);
-          setCombo(s.combo);
-          setScore(s.score);
-          playBattleSfx('correct');
-          s.rings.push({
-            x: b.x,
-            y: b.y,
-            r: b.r,
-            life: 22,
-            color: b.color,
-            label: `+${pts}!`,
-          });
-
-          if (s.score >= targetPoints) {
-            finishRound(3);
-          }
-        }
+      if (!found) {
+        playBattleSfx('hurt');
         return;
       }
     }
+
+    const nextGrid = grid.map((row) => [...row]);
+    activePiece.cells.forEach(([dr, dc]) => {
+      nextGrid[placeR + dr][placeC + dc] = activePiece.color;
+    });
+
+    // Check full rows & full columns simultaneously (Block Blast style!)
+    const fullRows: number[] = [];
+    const fullCols: number[] = [];
+    for (let rr = 0; rr < GRID_SIZE; rr++) {
+      if (nextGrid[rr].every((cell) => cell !== null)) fullRows.push(rr);
+    }
+    for (let cc = 0; cc < GRID_SIZE; cc++) {
+      let all = true;
+      for (let rr = 0; rr < GRID_SIZE; rr++) {
+        if (nextGrid[rr][cc] === null) {
+          all = false;
+          break;
+        }
+      }
+      if (all) fullCols.push(cc);
+    }
+
+    const clearedNow = fullRows.length + fullCols.length;
+    if (clearedNow > 0) {
+      const flash = new Set<string>();
+      fullRows.forEach((rr) => {
+        for (let cc = 0; cc < GRID_SIZE; cc++) {
+          flash.add(`${rr},${cc}`);
+          nextGrid[rr][cc] = null;
+        }
+      });
+      fullCols.forEach((cc) => {
+        for (let rr = 0; rr < GRID_SIZE; rr++) {
+          flash.add(`${rr},${cc}`);
+          nextGrid[rr][cc] = null;
+        }
+      });
+      setFlashingCells(flash);
+      window.setTimeout(() => setFlashingCells(new Set()), 360);
+
+      const newTotal = linesRef.current + clearedNow;
+      linesRef.current = newTotal;
+      setLinesCleared(newTotal);
+      setBlastBanner(clearedNow >= 2 ? `MEGA ${clearedNow}× BLOCK BLAST!` : 'LINE BLAST!');
+      window.setTimeout(() => setBlastBanner(null), 1100);
+      playBattleSfx('victory');
+
+      if (newTotal >= goalLines) {
+        setGrid(nextGrid);
+        finishRound(newTotal);
+        return;
+      }
+    } else {
+      playBattleSfx('jump');
+    }
+
+    // Update tray
+    const nextTray = tray.map((p, idx) => (idx === selectedIdx ? null : p));
+    const remaining = nextTray.findIndex((p) => p !== null);
+    if (remaining === -1) {
+      const freshTray = generateTray(nextGrid, trayNonceRef.current++);
+      setTray(freshTray);
+      setSelectedIdx(0);
+    } else {
+      setTray(nextTray);
+      setSelectedIdx(remaining);
+    }
+
+    // Check if any remaining piece fits; if board gets jammed, gently clear center 2 rows so kids never get stuck!
+    const checkTray = remaining === -1 ? generateTray(nextGrid, trayNonceRef.current) : nextTray;
+    const anyFits = checkTray.some((p) => {
+      if (!p) return false;
+      for (let rr = 0; rr < GRID_SIZE; rr++) {
+        for (let cc = 0; cc < GRID_SIZE; cc++) {
+          if (canPlace(nextGrid, p, rr, cc)) return true;
+        }
+      }
+      return false;
+    });
+    if (!anyFits) {
+      for (let cc = 0; cc < GRID_SIZE; cc++) {
+        nextGrid[3][cc] = null;
+        nextGrid[4][cc] = null;
+      }
+    }
+
+    setGrid(nextGrid);
+    setHoverCell(null);
   };
 
   return (
     <div className="flex w-full flex-1 flex-col">
-      {/* Top HUD */}
+      {/* Top HUD — Zero Timer */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e6dccf] bg-white px-5 py-3">
         <div>
           <div className="text-xs font-medium text-[#7f748c]">
@@ -298,17 +267,22 @@ export function FireflyPopGame({
           <h2 className="font-display text-xl font-bold text-[#292130]">{level.title}</h2>
         </div>
 
-        <div className="flex items-center gap-5">
+        <div className="flex items-center gap-4">
           <div className="flex items-center gap-1.5 text-sm font-bold text-[#d94b75]">
             <Sparkles className="h-4 w-4 text-[#c98617]" />
             <span className="font-num text-base">
-              {score}/{targetPoints}
+              {linesCleared}/{goalLines} Lines Blasted
             </span>
-            {combo >= 4 && (
-              <span className="text-xs font-bold text-[#6d4c9c]">· {combo}x Pop Streak!</span>
-            )}
           </div>
 
+          <button
+            type="button"
+            onClick={handleReset}
+            aria-label="Restart"
+            className="rounded-xl border border-[#e6dccf] bg-[#faf6f0] p-2 text-[#5d5368] hover:bg-[#f3ece2]"
+          >
+            <RotateCcw className="h-4 w-4" />
+          </button>
           <button
             type="button"
             onClick={onExit}
@@ -319,33 +293,127 @@ export function FireflyPopGame({
         </div>
       </div>
 
-      {/* Full-Screen Pop Stage */}
-      <div className="relative flex min-h-[360px] flex-1 overflow-hidden rounded-3xl border border-[#e6dccf] bg-[#292130] shadow-sm">
-        <canvas
-          ref={canvasRef}
-          width={CANVAS_W}
-          height={CANVAS_H}
-          onPointerDown={(e) => handleTap(e.clientX, e.clientY)}
-          className="block h-full w-full cursor-pointer touch-none select-none"
-        />
+      {/* Block Blast Board + 3-Piece Tray */}
+      <div className="relative flex flex-1 flex-col items-center justify-between gap-4 rounded-3xl border border-[#e6dccf] bg-gradient-to-b from-[#292130] to-[#3c2d54] p-5 shadow-sm lg:flex-row lg:justify-center lg:gap-10">
+        {blastBanner && (
+          <div className="pointer-events-none absolute top-4 left-1/2 z-20 -translate-x-1/2 rounded-2xl bg-[#facc15] px-5 py-1.5 font-display text-lg font-black text-[#292130] shadow-lg">
+            {blastBanner}
+          </div>
+        )}
 
-        {phase === 'won' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-[#292130]/55 p-6 backdrop-blur-xs">
-            <div className="anim-pop-in w-full max-w-md rounded-3xl border border-[#e6dccf] bg-white p-7 text-center shadow-xl">
-              <div className="text-xs font-bold text-[#2c8a67]">Firefly Glow Complete!</div>
-              <h3 className="font-display mt-1 text-2xl font-bold text-[#292130]">
-                StarClan Word Gate Appears!
-              </h3>
-              <p className="mt-2 text-sm text-[#5d5368]">
-                Opening your StarClan Word &amp; Reading Gate…
-              </p>
+        {/* 8x8 Glowing Gem Grid */}
+        <div
+          onPointerLeave={() => setHoverCell(null)}
+          className="grid aspect-square w-full max-w-[390px] grid-cols-8 gap-1.5 rounded-2xl border border-white/15 bg-[#1b1524] p-2.5 shadow-inner"
+        >
+          {grid.map((row, r) =>
+            row.map((cellColor, c) => {
+              const key = `${r},${c}`;
+              const isPreview = previewSet.set.has(key);
+              const isFlash = flashingCells.has(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onPointerEnter={() => setHoverCell([r, c])}
+                  onClick={() => handleCellTap(r, c)}
+                  style={{
+                    backgroundColor: isFlash
+                      ? '#fef08a'
+                      : cellColor
+                        ? cellColor
+                        : isPreview
+                          ? previewSet.valid
+                            ? `${activePiece?.color}aa`
+                            : 'rgba(244,63,94,0.45)'
+                          : 'rgba(255,255,255,0.08)',
+                  }}
+                  className={`aspect-square rounded-lg border transition-transform active:scale-95 ${
+                    cellColor
+                      ? 'border-white/35 shadow-sm'
+                      : isPreview
+                        ? 'border-white/70'
+                        : 'border-white/5 hover:border-white/25'
+                  }`}
+                />
+              );
+            })
+          )}
+        </div>
+
+        {/* 3 Selectable Block Pieces */}
+        <div className="flex w-full max-w-[390px] flex-col items-center gap-3 lg:w-[240px]">
+          <div className="text-center text-xs font-semibold text-white/85">
+            1. Pick a block · 2. Tap grid to place &amp; blast full rows or columns!
+          </div>
+          <div className="grid w-full grid-cols-3 gap-3 lg:grid-cols-1">
+            {tray.map((piece, idx) => {
+              const isSelected = idx === selectedIdx && piece !== null;
+              if (!piece) {
+                return (
+                  <div
+                    key={idx}
+                    className="flex h-24 items-center justify-center rounded-2xl border border-dashed border-white/15 bg-white/5 text-xs text-white/30"
+                  >
+                    Placed
+                  </div>
+                );
+              }
+              const maxR = Math.max(...piece.cells.map(([r]) => r)) + 1;
+              const maxC = Math.max(...piece.cells.map(([, c]) => c)) + 1;
+              return (
+                <button
+                  key={piece.id}
+                  type="button"
+                  onClick={() => {
+                    playBattleSfx('jump');
+                    setSelectedIdx(idx);
+                  }}
+                  className={`flex h-24 items-center justify-center rounded-2xl border-2 p-3 transition-all ${
+                    isSelected
+                      ? 'scale-105 border-[#facc15] bg-white/15 shadow-lg'
+                      : 'border-white/15 bg-white/5 hover:border-white/40'
+                  }`}
+                >
+                  <div
+                    className="grid gap-1"
+                    style={{
+                      gridTemplateRows: `repeat(${maxR}, 20px)`,
+                      gridTemplateColumns: `repeat(${maxC}, 20px)`,
+                    }}
+                  >
+                    {Array.from({ length: maxR * maxC }).map((_, ci) => {
+                      const pr = Math.floor(ci / maxC);
+                      const pc = ci % maxC;
+                      const filled = piece.cells.some(([cr, cc]) => cr === pr && cc === pc);
+                      return (
+                        <div
+                          key={ci}
+                          style={
+                            filled
+                              ? { backgroundColor: piece.color, borderColor: piece.border }
+                              : undefined
+                          }
+                          className={`h-5 w-5 rounded-md ${filled ? 'border-2 shadow-xs' : ''}`}
+                        />
+                      );
+                    })}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {status === 'won' && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/40">
+            <div className="rounded-3xl border border-[#e6dccf] bg-white px-8 py-5 text-center shadow-xl">
+              <div className="font-display text-2xl font-bold text-[#d94b75]">
+                Block Blast Superstar!
+              </div>
             </div>
           </div>
         )}
-      </div>
-
-      <div className="mt-3 rounded-2xl border border-[#e6dccf] bg-white px-5 py-3 text-center text-sm font-medium text-[#5d5368]">
-        Tap glowing Pink (★), Gold (+2), and Rainbow (+3) Starlight Bubbles—avoid dark Storm Clouds (✕)!
       </div>
     </div>
   );

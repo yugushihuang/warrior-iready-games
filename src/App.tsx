@@ -21,6 +21,7 @@ import {
   ADVENTURE_LEVELS,
   AdventureLevel,
   AdventureProgress,
+  GameDifficulty,
   getCatById,
   getRealmById,
   getTodayDateKey,
@@ -29,7 +30,9 @@ import {
 import {
   applyGentlePetDecay,
   CatHouseSlot,
+  DecorPosition,
   DEFAULT_CAT_HOUSE,
+  DEFAULT_DECOR_POSITIONS,
   DEFAULT_PET_CARE,
   PetFoodItem,
 } from './data/catHouseData';
@@ -67,6 +70,7 @@ const DEFAULT_PROGRESS: AdventureProgress = {
   catHouse: DEFAULT_CAT_HOUSE,
   starCoins: 35,
   lang: 'en',
+  gameDifficulty: 'easy',
 };
 
 function loadProgress(): AdventureProgress {
@@ -113,6 +117,10 @@ function loadProgress(): AdventureProgress {
         ...DEFAULT_CAT_HOUSE.placedDecor,
         ...(parsedHouse?.placedDecor || {}),
       },
+      decorPositions: {
+        ...DEFAULT_DECOR_POSITIONS,
+        ...(parsedHouse?.decorPositions || {}),
+      },
       guestCatIds: Array.isArray(parsedHouse?.guestCatIds)
         ? parsedHouse.guestCatIds.slice(0, 2)
         : [],
@@ -153,6 +161,10 @@ function loadProgress(): AdventureProgress {
       ownedKits: Array.isArray(parsed.ownedKits) ? parsed.ownedKits : [],
       catHouse: mergedHouse,
       lang: 'en',
+      gameDifficulty:
+        parsed.gameDifficulty === 'normal' || parsed.gameDifficulty === 'hard'
+          ? parsed.gameDifficulty
+          : 'easy',
     };
   } catch {
     return DEFAULT_PROGRESS;
@@ -177,7 +189,26 @@ export default function App() {
     starsEarned: number;
     isDaily: boolean;
     realmChestAwarded?: boolean;
+    fromDen?: boolean;
   } | null>(null);
+
+  // Silent 3-minute background timer while playing in Clan Den -> pops 3-min Word & Skill Gate!
+  useEffect(() => {
+    if (activeTab !== 'house' || playingSession || pendingGate) return;
+    const DEN_PLAY_LIMIT_MS = 180_000;
+    const id = window.setTimeout(() => {
+      const nextLvl =
+        ADVENTURE_LEVELS.find((l) => !progress.completedLevels[l.id]) ||
+        ADVENTURE_LEVELS[Math.floor(Math.random() * ADVENTURE_LEVELS.length)];
+      setPendingGate({
+        level: nextLvl,
+        starsEarned: 3,
+        isDaily: false,
+        fromDen: true,
+      });
+    }, DEN_PLAY_LIMIT_MS);
+    return () => window.clearTimeout(id);
+  }, [activeTab, playingSession, pendingGate, progress.completedLevels]);
 
   useEffect(() => {
     try {
@@ -442,6 +473,12 @@ export default function App() {
   const handleGoNextLevel = () => {
     if (!pendingGate) return;
     stopSpeech();
+    if (pendingGate.fromDen) {
+      setPendingGate(null);
+      setPlayingSession(null);
+      setActiveTab('house');
+      return;
+    }
     if (pendingGate.isDaily) {
       setPendingGate(null);
       setPlayingSession(null);
@@ -459,6 +496,10 @@ export default function App() {
   };
 
   const handleCloseToMap = () => {
+    if (pendingGate?.fromDen) {
+      navigateTab('house');
+      return;
+    }
     navigateTab('map');
   };
 
@@ -514,6 +555,33 @@ export default function App() {
         },
       },
     }));
+  };
+
+  const handleMoveHouseDecor = (slot: CatHouseSlot, pos: DecorPosition) => {
+    setProgress((prev) => ({
+      ...prev,
+      catHouse: {
+        ...prev.catHouse,
+        decorPositions: {
+          ...prev.catHouse.decorPositions,
+          [slot]: pos,
+        },
+      },
+    }));
+  };
+
+  const handleResetHouseLayout = () => {
+    setProgress((prev) => ({
+      ...prev,
+      catHouse: {
+        ...prev.catHouse,
+        decorPositions: { ...DEFAULT_DECOR_POSITIONS },
+      },
+    }));
+  };
+
+  const handleChangeDifficulty = (gameDifficulty: GameDifficulty) => {
+    setProgress((prev) => ({ ...prev, gameDifficulty }));
   };
 
   const handleToggleGuestCat = (catId: string) => {
@@ -624,7 +692,21 @@ export default function App() {
     }));
   };
 
-  const playingLevel = playingSession?.level || null;
+  const difficultyMult =
+    progress.gameDifficulty === 'hard'
+      ? 1.24
+      : progress.gameDifficulty === 'normal'
+        ? 0.94
+        : 0.68;
+
+  const playingLevel = useMemo(() => {
+    if (!playingSession?.level) return null;
+    const base = playingSession.level;
+    return {
+      ...base,
+      speedScale: Math.round(base.speedScale * difficultyMult * 100) / 100,
+    };
+  }, [playingSession?.level, difficultyMult]);
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-[#faf6f0] text-[#292130]">
@@ -662,7 +744,7 @@ export default function App() {
                   : ''
               }`}
             >
-              Cat House
+              Clan Den
             </button>
             <button
               type="button"
@@ -838,6 +920,7 @@ export default function App() {
             activeCat={activeCat}
             onStartLevel={(lvl) => handleStartLevel(lvl, false)}
             onStartDailyChallenge={(lvl) => handleStartLevel(lvl, true)}
+            onChangeDifficulty={handleChangeDifficulty}
             onOpenMistakeDen={() => navigateTab('words', 'mistakes')}
             onOpenHouse={() => navigateTab('house')}
             onOpenStudio={() => navigateTab('studio')}
@@ -850,12 +933,15 @@ export default function App() {
             onSelectTheme={handleSelectHouseTheme}
             onBuyDecor={handleBuyHouseDecor}
             onPlaceDecor={handlePlaceHouseDecor}
+            onMoveDecor={handleMoveHouseDecor}
+            onResetLayout={handleResetHouseLayout}
             onToggleGuestCat={handleToggleGuestCat}
             onPetCat={handlePetCat}
             onFeedPet={handleFeedPet}
             onPlayWithPet={handlePlayWithPet}
             onBrushPet={handleBrushPet}
             onNapPet={handleNapPet}
+            onEarnBonusCoins={handleEarnBonusCoins}
             onOpenStudio={() => navigateTab('studio')}
           />
         ) : activeTab === 'studio' ? (

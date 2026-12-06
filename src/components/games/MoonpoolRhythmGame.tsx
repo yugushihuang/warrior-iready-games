@@ -1,4 +1,4 @@
-import { Music, Sparkles } from 'lucide-react';
+import { Music, RotateCcw } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdventureLevel, RealmInfo } from '../../data/adventureData';
 import { playBattleSfx } from '../../utils/audioAndIcon';
@@ -10,52 +10,45 @@ interface MoonpoolRhythmGameProps {
   onExit: () => void;
 }
 
-interface MelodyStone {
+interface PianoTile {
   id: number;
-  name: string;
-  freq: number;
-  baseBg: string;
-  glowBg: string;
-  border: string;
+  lane: number; // 0..3
+  y: number; // top Y in px
+  h: number;
+  hit: boolean;
+  noteHz: number;
 }
 
-const STONES: MelodyStone[] = [
-  { id: 0, name: 'Rose Petal', freq: 523.25, baseBg: '#fce7f3', glowBg: '#ec4899', border: '#db2777' },
-  { id: 1, name: 'Sun Gold', freq: 587.33, baseBg: '#fef3c7', glowBg: '#f59e0b', border: '#d97706' },
-  { id: 2, name: 'Forest Mint', freq: 659.25, baseBg: '#dcfce7', glowBg: '#10b981', border: '#059669' },
-  { id: 3, name: 'Moonpool Sky', freq: 783.99, baseBg: '#e0f2fe', glowBg: '#0ea5e9', border: '#0284c7' },
-  { id: 4, name: 'Starlight', freq: 880.0, baseBg: '#f3e8ff', glowBg: '#8b5cf6', border: '#7c3aed' },
+// Cheerful real melody notes (Twinkle Twinkle + Ode to Joy phrase in C major!)
+const MELODY_HZ = [
+  523.25, 523.25, 783.99, 783.99, 880.0, 880.0, 783.99,
+  698.46, 698.46, 659.25, 659.25, 587.33, 587.33, 523.25,
+  659.25, 659.25, 698.46, 783.99, 783.99, 698.46, 659.25, 587.33,
+  523.25, 523.25, 587.33, 659.25, 659.25, 587.33, 523.25,
 ];
 
-const ROUND_SECONDS = 60;
-const TOTAL_SONGS = 4;
+const LANE_COLORS = ['#ec4899', '#8b5cf6', '#38bdf8', '#f59e0b'];
+const SILENT_ROUND_MS = 60_000;
 
-function playStoneNote(freq: number) {
+function playPianoNote(hz: number) {
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, ctx.currentTime);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(hz, ctx.currentTime);
     gain.gain.setValueAtTime(0.001, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.24, ctx.currentTime + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.42);
+    gain.gain.exponentialRampToValueAtTime(0.24, ctx.currentTime + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.32);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start();
-    osc.stop(ctx.currentTime + 0.45);
-    window.setTimeout(() => ctx.close().catch(() => {}), 500);
+    osc.stop(ctx.currentTime + 0.34);
+    window.setTimeout(() => ctx.close().catch(() => {}), 400);
   } catch {
-    // Ignore audio errors on locked contexts
+    playBattleSfx('correct');
   }
-}
-
-function makeSequence(len: number): number[] {
-  return Array.from({ length: len }, () => Math.floor(Math.random() * STONES.length));
 }
 
 export function MoonpoolRhythmGame({
@@ -64,131 +57,275 @@ export function MoonpoolRhythmGame({
   onGoalReached,
   onExit,
 }: MoonpoolRhythmGameProps) {
-  const [songNum, setSongNum] = useState(1);
-  const [sequence, setSequence] = useState<number[]>(() => makeSequence(3));
-  const [inputIdx, setInputIdx] = useState(0);
-  const [litStone, setLitStone] = useState<number | null>(null);
-  const [mode, setMode] = useState<'watch' | 'repeat' | 'won'>('watch');
-  const [message, setMessage] = useState('Watch and listen to the glowing Moonpool stones!');
-  const [secondsLeft, setSecondsLeft] = useState(ROUND_SECONDS);
-  const timersRef = useRef<number[]>([]);
-  const songNumRef = useRef(1);
-  const hasCompletedRef = useRef(false);
+  const goalHits = Math.max(20, level.targetCount);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [hits, setHits] = useState(0);
+  const [streak, setStreak] = useState(0);
+  const [status, setStatus] = useState<'playing' | 'won'>('playing');
 
-  const clearTimers = () => {
-    timersRef.current.forEach((t) => window.clearTimeout(t));
-    timersRef.current = [];
-  };
+  const finishedRef = useRef(false);
+  const simRef = useRef({
+    tiles: [] as PianoTile[],
+    nextId: 1,
+    noteIdx: 0,
+    lastLane: -1,
+    hits: 0,
+    streak: 0,
+    laneFlash: [0, 0, 0, 0],
+    started: false,
+  });
 
-  const finishRound = (stars: number) => {
-    if (hasCompletedRef.current) return;
-    hasCompletedRef.current = true;
-    clearTimers();
-    setLitStone(null);
-    setMode('won');
-    playBattleSfx('victory');
-    const doneT = window.setTimeout(() => onGoalReached(stars), 800);
-    timersRef.current.push(doneT);
-  };
+  const finishRound = useCallback(
+    (finalHits: number) => {
+      if (finishedRef.current) return;
+      finishedRef.current = true;
+      setStatus('won');
+      playBattleSfx('victory');
+      const stars =
+        finalHits >= goalHits ? 3 : finalHits >= Math.ceil(goalHits * 0.55) ? 2 : 1;
+      window.setTimeout(() => onGoalReached(stars), 850);
+    },
+    [goalHits, onGoalReached]
+  );
 
-  const playDemoSequence = useCallback((seq: number[]) => {
-    if (hasCompletedRef.current) return;
-    clearTimers();
-    setMode('watch');
-    setInputIdx(0);
-    setMessage('Watch the StarClan melody glow…');
+  // Silent 60s background pacing
+  useEffect(() => {
+    if (status !== 'playing') return;
+    const id = window.setTimeout(() => finishRound(simRef.current.hits), SILENT_ROUND_MS);
+    return () => window.clearTimeout(id);
+  }, [status, finishRound]);
 
-    seq.forEach((stoneId, step) => {
-      const startT = window.setTimeout(() => {
-        if (hasCompletedRef.current) return;
-        setLitStone(stoneId);
-        playStoneNote(STONES[stoneId].freq);
-      }, 500 + step * 580);
-      const offT = window.setTimeout(() => {
-        setLitStone(null);
-      }, 500 + step * 580 + 360);
-      timersRef.current.push(startT, offT);
+  const spawnTileAtY = (y: number) => {
+    const s = simRef.current;
+    let lane = Math.floor(Math.random() * 4);
+    if (lane === s.lastLane) lane = (lane + 1 + Math.floor(Math.random() * 3)) % 4;
+    s.lastLane = lane;
+    const noteHz = MELODY_HZ[s.noteIdx % MELODY_HZ.length];
+    s.noteIdx += 1;
+    s.tiles.push({
+      id: s.nextId++,
+      lane,
+      y,
+      h: 108,
+      hit: false,
+      noteHz,
     });
+  };
 
-    const doneT = window.setTimeout(() => {
-      if (hasCompletedRef.current) return;
-      setLitStone(null);
-      setMode('repeat');
-      setMessage('Your turn! Tap the stones in the exact same order!');
-    }, 500 + seq.length * 580 + 120);
-    timersRef.current.push(doneT);
+  const resetGame = useCallback(() => {
+    finishedRef.current = false;
+    simRef.current = {
+      tiles: [],
+      nextId: 1,
+      noteIdx: 0,
+      lastLane: -1,
+      hits: 0,
+      streak: 0,
+      laneFlash: [0, 0, 0, 0],
+      started: false,
+    };
+    spawnTileAtY(120);
+    spawnTileAtY(-10);
+    spawnTileAtY(-140);
+    spawnTileAtY(-270);
+    setHits(0);
+    setStreak(0);
+    setStatus('playing');
   }, []);
 
   useEffect(() => {
-    playDemoSequence(sequence);
-    return clearTimers;
-  }, [sequence, playDemoSequence]);
+    resetGame();
+  }, [resetGame]);
 
   useEffect(() => {
-    if (mode === 'won') return;
-    const id = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [mode]);
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
-  useEffect(() => {
-    if (mode !== 'won' && secondsLeft === 0) {
-      const s = songNumRef.current;
-      const stars = s >= 4 ? 3 : s >= 2 ? 2 : 1;
-      finishRound(stars);
-    }
-  }, [mode, secondsLeft]);
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(300, Math.round(rect.width * dpr));
+      canvas.height = Math.max(360, Math.round(rect.height * dpr));
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
+    resize();
 
-  const handleTapStone = (stoneId: number) => {
-    if (mode !== 'repeat' || hasCompletedRef.current) return;
-    setLitStone(stoneId);
-    playStoneNote(STONES[stoneId].freq);
-    const unlitT = window.setTimeout(
-      () => setLitStone((curr) => (curr === stoneId ? null : curr)),
-      260
-    );
-    timersRef.current.push(unlitT);
+    const getBoard = (w: number) => {
+      const boardW = Math.min(440, w - 24);
+      const left = (w - boardW) / 2;
+      const laneW = boardW / 4;
+      return { boardW, left, laneW };
+    };
 
-    if (stoneId === sequence[inputIdx]) {
-      const nextIdx = inputIdx + 1;
-      if (nextIdx >= sequence.length) {
-        if (songNum >= TOTAL_SONGS) {
-          setMessage('Enchanting! You played all 4 StarClan melodies!');
-          finishRound(3);
-        } else {
-          playBattleSfx('victory');
-          const nextSong = songNum + 1;
-          songNumRef.current = nextSong;
-          setSongNum(nextSong);
-          setMessage(`Beautiful melody! Preparing Song ${nextSong}…`);
-          setMode('watch');
-          const nextT = window.setTimeout(() => {
-            if (!hasCompletedRef.current) {
-              setSequence(makeSequence(2 + nextSong));
-            }
-          }, 700);
-          timersRef.current.push(nextT);
+    const onPointerDown = (e: PointerEvent) => {
+      if (finishedRef.current) return;
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      const { left, laneW, boardW } = getBoard(rect.width);
+      if (px < left || px > left + boardW) return;
+      const lane = Math.min(3, Math.max(0, Math.floor((px - left) / laneW)));
+
+      const s = simRef.current;
+      s.laneFlash[lane] = 1;
+
+      // Hit any unhit tile in that lane (or the lowest tile in that lane near tap!)
+      const candidates = s.tiles
+        .filter((t) => !t.hit && t.lane === lane && t.y + t.h >= 20 && t.y <= rect.height + 20)
+        .sort((a, b) => b.y - a.y);
+
+      const directHit = candidates.find((t) => py >= t.y - 45 && py <= t.y + t.h + 45) || candidates[0];
+
+      if (directHit) {
+        s.started = true;
+        directHit.hit = true;
+        s.hits += 1;
+        s.streak += 1;
+        setHits(s.hits);
+        setStreak(s.streak);
+        playPianoNote(directHit.noteHz);
+
+        if (s.hits >= goalHits) {
+          finishRound(s.hits);
         }
-      } else {
-        setInputIdx(nextIdx);
+      } else if (s.started) {
+        s.streak = 0;
+        setStreak(0);
+        playBattleSfx('hurt');
       }
-    } else {
-      playBattleSfx('hurt');
-      setMessage('Oops! Let’s watch that melody glow one more time!');
-      setMode('watch');
-      const retryT = window.setTimeout(() => {
-        if (!hasCompletedRef.current) {
-          playDemoSequence(sequence);
+    };
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+
+    let rafId = 0;
+    let last = performance.now();
+
+    const loop = (now: number) => {
+      rafId = requestAnimationFrame(loop);
+      const dt = Math.min(0.04, (now - last) / 1000);
+      last = now;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = canvas.width / dpr;
+      const h = canvas.height / dpr;
+      const { boardW, left, laneW } = getBoard(w);
+      const s = simRef.current;
+
+      for (let i = 0; i < 4; i++) {
+        if (s.laneFlash[i] > 0) s.laneFlash[i] = Math.max(0, s.laneFlash[i] - dt * 4.5);
+      }
+
+      if (s.started && !finishedRef.current) {
+        const diffScale = Math.max(0.6, Math.min(1.35, level.speedScale));
+        const speed = (175 + Math.min(85, s.hits * 2.6)) * diffScale;
+        s.tiles.forEach((tile) => {
+          tile.y += speed * dt;
+        });
+
+        // Keep continuous stream of tiles coming from above!
+        let minTop = Infinity;
+        for (const tile of s.tiles) if (tile.y < minTop) minTop = tile.y;
+        while (minTop > -160) {
+          minTop -= 130;
+          spawnTileAtY(minTop);
         }
-      }, 750);
-      timersRef.current.push(retryT);
-    }
-  };
+
+        // Clean up off-screen tiles
+        for (let i = s.tiles.length - 1; i >= 0; i--) {
+          if (s.tiles[i].y > h + 40) {
+            if (!s.tiles[i].hit) {
+              s.streak = 0;
+              setStreak(0);
+            }
+            s.tiles.splice(i, 1);
+          }
+        }
+      }
+
+      // RENDER MAGIC PIANO TILES
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      const bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, '#1e1638');
+      bg.addColorStop(1, '#312054');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // Sleek Piano Track
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect(left, 0, boardW, h);
+
+      for (let lane = 0; lane < 4; lane++) {
+        const lx = left + lane * laneW;
+        if (s.laneFlash[lane] > 0) {
+          ctx.fillStyle = `${LANE_COLORS[lane]}${Math.round(s.laneFlash[lane] * 55)
+            .toString(16)
+            .padStart(2, '0')}`;
+          ctx.fillRect(lx, 0, laneW, h);
+        }
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(lx, 0);
+        ctx.lineTo(lx, h);
+        ctx.stroke();
+      }
+
+      // Glowing beat guide line near bottom
+      const hitLineY = h - 92;
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(left, hitLineY);
+      ctx.lineTo(left + boardW, hitLineY);
+      ctx.stroke();
+
+      // Falling glossy melody tiles
+      s.tiles.forEach((tile) => {
+        const tx = left + tile.lane * laneW + 7;
+        const tw = laneW - 14;
+        ctx.save();
+        if (tile.hit) {
+          ctx.globalAlpha = 0.28;
+        }
+        const grad = ctx.createLinearGradient(tx, tile.y, tx, tile.y + tile.h);
+        grad.addColorStop(0, LANE_COLORS[tile.lane]);
+        grad.addColorStop(1, '#1f1635');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(tx, tile.y, tw, tile.h, 14);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Cute musical star emblem inside tile
+        ctx.fillStyle = 'rgba(255,255,255,0.92)';
+        ctx.font = 'bold 20px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tile.hit ? '★' : '♪', tx + tw / 2, tile.y + tile.h / 2);
+        ctx.restore();
+      });
+
+      ctx.restore();
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+      canvas.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [finishRound, goalHits]);
 
   return (
     <div className="flex w-full flex-1 flex-col">
-      {/* Top HUD */}
+      {/* Top HUD — Zero Timer */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e6dccf] bg-white px-5 py-3">
         <div>
           <div className="text-xs font-medium text-[#7f748c]">
@@ -197,14 +334,25 @@ export function MoonpoolRhythmGame({
           <h2 className="font-display text-xl font-bold text-[#292130]">{level.title}</h2>
         </div>
 
-        <div className="flex items-center gap-5">
+        <div className="flex items-center gap-4">
           <div className="flex items-center gap-1.5 text-sm font-bold text-[#6d4c9c]">
             <Music className="h-4 w-4" />
             <span className="font-num text-base">
-              Song {songNum}/{TOTAL_SONGS}
+              {hits}/{goalHits} Notes
             </span>
+            {streak >= 5 && (
+              <span className="ml-1 text-xs font-bold text-[#d94b75]">· {streak} Streak!</span>
+            )}
           </div>
 
+          <button
+            type="button"
+            onClick={resetGame}
+            aria-label="Restart"
+            className="rounded-xl border border-[#e6dccf] bg-[#faf6f0] p-2 text-[#5d5368] hover:bg-[#f3ece2]"
+          >
+            <RotateCcw className="h-4 w-4" />
+          </button>
           <button
             type="button"
             onClick={onExit}
@@ -215,82 +363,22 @@ export function MoonpoolRhythmGame({
         </div>
       </div>
 
-      {/* Moonpool Musical Stage */}
-      <div className="relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-3xl border border-[#e6dccf] bg-[#292130] p-6 shadow-sm sm:p-8">
-        <img
-          src={realm.image}
-          alt={realm.name}
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 h-full w-full object-cover opacity-40"
-        />
+      {/* Magic Piano Tiles Stage */}
+      <div className="relative flex min-h-[450px] flex-1 overflow-hidden rounded-3xl border border-[#3c2d63] bg-[#1e1638] shadow-sm touch-none">
+        <canvas ref={canvasRef} className="block h-full w-full cursor-pointer select-none" />
 
-        <div className="relative z-10 w-full max-w-4xl rounded-3xl border border-[#e6dccf] bg-[#faf6f0]/95 p-6 text-center shadow-xl sm:p-8">
-          <div className="text-xs font-bold uppercase tracking-wide text-[#6d4c9c]">
-            Moonpool Melody Stones · {sequence.length} Notes
+        {hits === 0 && (
+          <div className="pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 rounded-2xl bg-white/95 px-5 py-2 text-sm font-bold text-[#292130] shadow-lg">
+            Tap any glowing ♪ tile to start playing the song!
           </div>
-          <h3 className="font-display mt-1 text-2xl font-bold text-[#292130] sm:text-3xl">
-            {message}
-          </h3>
+        )}
 
-          {/* Progress Dots for Current Melody */}
-          <div className="mt-4 flex justify-center gap-2">
-            {sequence.map((_, idx) => (
-              <div
-                key={idx}
-                className={`h-3 w-3 rounded-full transition-colors ${
-                  idx < inputIdx
-                    ? 'bg-[#2c8a67]'
-                    : idx === inputIdx && mode === 'repeat'
-                      ? 'bg-[#d94b75]'
-                      : 'bg-[#d6cbbd]'
-                }`}
-              />
-            ))}
-          </div>
-
-          {/* 5 Glowing Musical Moonstones */}
-          <div className="mt-7 grid grid-cols-2 gap-4 sm:grid-cols-5">
-            {STONES.map((stone) => {
-              const isLit = litStone === stone.id;
-              return (
-                <button
-                  key={stone.id}
-                  type="button"
-                  disabled={mode !== 'repeat'}
-                  onPointerDown={() => handleTapStone(stone.id)}
-                  style={{
-                    backgroundColor: isLit ? stone.glowBg : stone.baseBg,
-                    borderColor: stone.border,
-                    transform: isLit ? 'scale(1.08)' : 'scale(1)',
-                  }}
-                  className="flex aspect-square flex-col items-center justify-center rounded-3xl border-4 p-4 shadow-md transition-all duration-150 active:scale-95 disabled:cursor-default"
-                >
-                  <Sparkles
-                    className={`h-9 w-9 ${isLit ? 'text-white' : 'text-[#292130]/75'}`}
-                  />
-                  <span
-                    className={`font-display mt-2 text-sm font-bold ${
-                      isLit ? 'text-white' : 'text-[#292130]'
-                    }`}
-                  >
-                    {stone.name}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {mode === 'won' && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#292130]/60 p-6 backdrop-blur-xs">
-            <div className="anim-pop-in w-full max-w-md rounded-3xl border border-[#e6dccf] bg-white p-7 text-center shadow-xl">
-              <div className="text-xs font-bold text-[#2c8a67]">StarClan Song Complete!</div>
-              <h3 className="font-display mt-1 text-2xl font-bold text-[#292130]">
-                StarClan Word Gate Appears!
-              </h3>
-              <p className="mt-2 text-sm text-[#5d5368]">
-                The Moonpool shimmers! Opening your StarClan Word Gate…
-              </p>
+        {status === 'won' && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/40">
+            <div className="rounded-3xl border border-[#e6dccf] bg-white px-8 py-5 text-center shadow-xl">
+              <div className="font-display text-2xl font-bold text-[#6d4c9c]">
+                StarClan Piano Star!
+              </div>
             </div>
           </div>
         )}

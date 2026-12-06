@@ -18,7 +18,7 @@ function ensureAudioContext(): AudioContext | null {
   }
 }
 
-export function playBattleSfx(type: 'attack' | 'hurt' | 'victory' | 'correct'): void {
+export function playBattleSfx(type: 'attack' | 'hurt' | 'victory' | 'correct' | 'jump'): void {
   try {
     const ctx = ensureAudioContext();
     if (!ctx) return;
@@ -45,6 +45,14 @@ export function playBattleSfx(type: 'attack' | 'hurt' | 'victory' | 'correct'): 
       gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
       osc.start(now);
       osc.stop(now + 0.31);
+    } else if (type === 'jump') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(360, now);
+      osc.frequency.exponentialRampToValueAtTime(620, now + 0.11);
+      gain.gain.setValueAtTime(0.13, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+      osc.start(now);
+      osc.stop(now + 0.13);
     } else if (type === 'correct') {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(523.25, now);

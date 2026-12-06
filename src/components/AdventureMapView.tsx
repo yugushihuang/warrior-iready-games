@@ -17,6 +17,7 @@ import {
   AdventureLevel,
   AdventureProgress,
   COMPANION_KITS,
+  GameDifficulty,
   getDailyChallengeLevel,
   getGameTypeLabel,
   getRealmById,
@@ -34,6 +35,7 @@ interface AdventureMapViewProps {
   activeCat: WarriorCat;
   onStartLevel: (level: AdventureLevel) => void;
   onStartDailyChallenge: (level: AdventureLevel) => void;
+  onChangeDifficulty: (difficulty: GameDifficulty) => void;
   onOpenMistakeDen: () => void;
   onOpenHouse: () => void;
   onOpenStudio: () => void;
@@ -44,6 +46,7 @@ export function AdventureMapView({
   activeCat,
   onStartLevel,
   onStartDailyChallenge,
+  onChangeDifficulty,
   onOpenMistakeDen,
   onOpenHouse,
   onOpenStudio,
@@ -243,7 +246,7 @@ export function AdventureMapView({
                 className="inline-flex items-center gap-2 whitespace-nowrap rounded-2xl border border-[#e6dccf] bg-white/90 px-4 py-3 text-sm font-bold text-[#6d4c9c] shadow-xs backdrop-blur-xs transition-colors hover:border-[#6d4c9c]/50 hover:bg-white"
               >
                 <Home className="h-4 w-4" />
-                Cat House
+                Clan Den
               </button>
             </div>
           </div>
@@ -294,9 +297,40 @@ export function AdventureMapView({
       {/* Realm Filter Bar + Chest Progress */}
       <section aria-label="Filter Games by Realm" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-display text-2xl font-bold text-[#292130]">
-            Warrior Games
-          </h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="font-display text-2xl font-bold text-[#292130]">
+              Warrior Games
+            </h2>
+            <div
+              role="group"
+              aria-label="Game speed difficulty"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#e6dccf] bg-[#f4ede3] p-1"
+            >
+              {(
+                [
+                  { id: 'easy', label: 'Easy' },
+                  { id: 'normal', label: 'Normal' },
+                  { id: 'hard', label: 'Fast' },
+                ] as { id: GameDifficulty; label: string }[]
+              ).map((opt) => {
+                const active = (progress.gameDifficulty || 'easy') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onChangeDifficulty(opt.id)}
+                    className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
+                      active
+                        ? 'bg-[#2c8a67] text-white shadow-xs'
+                        : 'text-[#5d5368] hover:text-[#292130]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#e6dccf] bg-[#f4ede3] p-1">
             <button

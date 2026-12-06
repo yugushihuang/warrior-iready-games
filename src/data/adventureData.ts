@@ -18,6 +18,7 @@ import catTawnypeltImg from '../assets/images/cat_tawnypelt_pencil_1796514890639
 import catBlackstarImg from '../assets/images/cat_blackstar_pencil_1796514891282.jpg';
 import catLeafstarImg from '../assets/images/cat_leafstar_pencil_1796514892756.jpg';
 import catVioletshineImg from '../assets/images/cat_violetshine_pencil_1796514893424.jpg';
+import catBrightheartImg from '../assets/images/cat_brightheart_pencil_1796535599031.jpg';
 import realmSunlitGladeImg from '../assets/images/realm_sunlit_glade_1796442932318.jpg';
 import realmBlossomStreamImg from '../assets/images/realm_blossom_stream_1796442933606.jpg';
 import realmMoonpoolMeadowImg from '../assets/images/realm_moonpool_meadow_1796442932382.jpg';
@@ -37,6 +38,7 @@ export type MiniGameType =
   | 'constellation'
   | 'flower';
 export type LangMode = 'en' | 'bi';
+export type GameDifficulty = 'easy' | 'normal' | 'hard';
 
 export interface AdventureWord {
   id: string;
@@ -134,6 +136,7 @@ export interface AdventureProgress {
   catHouse: import('./catHouseData').CatHouseState;
   starCoins: number;
   lang: LangMode;
+  gameDifficulty?: GameDifficulty;
 }
 
 export const HERO_BANNER_IMG = warriorHeroForestImg;
@@ -155,6 +158,7 @@ export const CAT_PORTRAIT_IMAGES: Record<string, string> = {
   blackstar: catBlackstarImg,
   leafstar: catLeafstarImg,
   violetshine: catVioletshineImg,
+  brightheart: catBrightheartImg,
 };
 
 export const REALMS: RealmInfo[] = [
@@ -295,9 +299,10 @@ const EXTRA_HEROINES: WarriorCat[] = [
 ];
 
 const FEATURED_CAT_IDS = [
-  // ThunderClan (7)
+  // ThunderClan (8)
   'firestar',
   'cinderpelt',
+  'brightheart',
   'spottedleaf',
   'bluestar',
   'leafpool',
@@ -1141,11 +1146,11 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 1,
     realmId: 'sunlit_glade',
-    title: 'Forest Trail & Cat Duels',
-    zhTitle: '森林跳跃与武士决斗',
+    title: 'Flappy Cat: Sky Wing Dash',
+    zhTitle: '飞天小猫大冒险',
     gameType: 'leap',
-    goalText: 'Leap for 10 Blooms & Pick a Fight with Rivals',
-    zhGoalText: '收集 10 朵阳光花朵并挑战对手猫',
+    goalText: 'Tap to Flap Past 10 Forest Pillars & Stars',
+    zhGoalText: '点击拍翅膀飞过 10 根森林木柱',
     targetCount: 10,
     speedScale: 1.0,
     rewardCoins: 25,
@@ -1171,12 +1176,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 3,
     realmId: 'sunlit_glade',
-    title: 'Golden Butterfly Catch',
-    zhTitle: '金色蝴蝶捕梦',
+    title: 'Berry Ninja Slash',
+    zhTitle: '水果忍者切浆果',
     gameType: 'catch',
-    goalText: 'Catch 12 Butterflies & Petals',
-    zhGoalText: '接住 12 只蝴蝶与花朵',
-    targetCount: 12,
+    goalText: 'Swipe to Slice 20 Flying Forest Fruits',
+    zhGoalText: '滑动切开 20 个飞舞的森林水果',
+    targetCount: 20,
     speedScale: 1.0,
     rewardCoins: 35,
     rewardKitId: 'blossomkit',
@@ -1185,12 +1190,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 4,
     realmId: 'blossom_stream',
-    title: 'Warrior Battle Arena',
-    zhTitle: '武士猫决斗擂台',
+    title: 'StarClan Bubble Shooter',
+    zhTitle: '星光泡泡龙',
     gameType: 'duel',
-    goalText: 'Pick a Fight & Defeat 3 Rival Warrior Cats',
-    zhGoalText: '挑选对手并击败 3 只武士猫',
-    targetCount: 3,
+    goalText: 'Aim & Pop 18 Glowing Crystal Bubbles',
+    zhGoalText: '瞄准发射消除 18 个星光泡泡',
+    targetCount: 18,
     speedScale: 1.05,
     rewardCoins: 35,
     rewardAccessoryId: 'blossom_halo',
@@ -1199,12 +1204,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 5,
     realmId: 'blossom_stream',
-    title: 'Healing Paw Clinic',
-    zhTitle: '巫医草药诊所',
+    title: 'Suika Cat Merge',
+    zhTitle: '合成大猫猫',
     gameType: 'clinic',
-    goalText: 'Brew Healing Remedies for 5 Clanmates',
-    zhGoalText: '调配草药治愈 5 位族猫伙伴',
-    targetCount: 5,
+    goalText: 'Drop & Merge Matching Cats to Score 200',
+    zhGoalText: '掉落合并相同小猫拿到 200 分',
+    targetCount: 200,
     speedScale: 1.05,
     rewardCoins: 40,
     rewardAccessoryId: 'butterfly_bow',
@@ -1213,12 +1218,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 6,
     realmId: 'blossom_stream',
-    title: 'Firefly Bubble Pop',
-    zhTitle: '萤火虫星光泡泡',
+    title: 'Paw Block Blast',
+    zhTitle: '猫咪方块爆破',
     gameType: 'bubble',
-    goalText: 'Pop 22 Glowing Firefly & Rainbow Bubbles',
-    zhGoalText: '戳破 22 个发光星光泡泡',
-    targetCount: 14,
+    goalText: 'Place Blocks & Clear 4 Full Rows or Columns',
+    zhGoalText: '摆放方块消除 4 整行或整列',
+    targetCount: 4,
     speedScale: 1.08,
     rewardCoins: 45,
     rewardKitId: 'dewkit',
@@ -1227,12 +1232,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 7,
     realmId: 'moonpool_meadow',
-    title: 'StarClan Memory Flip',
-    zhTitle: '星族猫咪记忆翻牌',
+    title: '2048 Clan Gems',
+    zhTitle: '2048 星族宝石合并',
     gameType: 'memory',
-    goalText: 'Match 6 Pairs of Warrior Cat Portraits',
-    zhGoalText: '配对 6 组武士猫画像',
-    targetCount: 6,
+    goalText: 'Slide & Merge Tiles to Reach the 128 Gem',
+    zhGoalText: '滑动合并宝石合成 128 大宝石',
+    targetCount: 128,
     speedScale: 1.1,
     rewardCoins: 45,
     rewardAccessoryId: 'moonstone_pendant',
@@ -1241,12 +1246,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 8,
     realmId: 'moonpool_meadow',
-    title: 'Moonpool Melody Stones',
-    zhTitle: '月池星光音乐石',
+    title: 'Magic Piano Tiles',
+    zhTitle: '星光钢琴块',
     gameType: 'rhythm',
-    goalText: 'Play Back 4 Glowing StarClan Melodies',
-    zhGoalText: '演奏 4 首星族音乐旋律',
-    targetCount: 4,
+    goalText: 'Tap 24 Falling Melody Tiles on the Beat',
+    zhGoalText: '跟着旋律点击 24 个下落的钢琴块',
+    targetCount: 24,
     speedScale: 1.1,
     rewardCoins: 50,
     rewardAccessoryId: 'lavender_cape',
@@ -1255,12 +1260,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 9,
     realmId: 'moonpool_meadow',
-    title: 'Paw-Print Treasure Hunt',
-    zhTitle: '猫爪寻宝大冒险',
+    title: 'Kitten Parade Snake',
+    zhTitle: '贪吃小猫游行',
     gameType: 'treasure',
-    goalText: 'Follow Scent Clues to Dig Up 5 Relics',
-    zhGoalText: '追踪气味挖出 5 件星族宝物',
-    targetCount: 5,
+    goalText: 'Steer Your Cat & Gobble 12 Meadow Berries',
+    zhGoalText: '操控小猫吃掉 12 颗森林浆果',
+    targetCount: 12,
     speedScale: 1.15,
     rewardCoins: 55,
     rewardKitId: 'honeykit',
@@ -1269,11 +1274,11 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 10,
     realmId: 'silverpelt_peak',
-    title: 'Honey-Berry Cat Bakery',
-    zhTitle: '蜂蜜浆果猫咪烘焙屋',
+    title: 'Potion Color Sort',
+    zhTitle: '魔法药水分类倒水',
     gameType: 'bake',
-    goalText: 'Decorate & Serve 4 Woodland Cakes for Clanmates',
-    zhGoalText: '为族猫装饰并送出 4 个森林蛋糕',
+    goalText: 'Pour & Sort 4 Sparkling Herb Potion Tubes',
+    zhGoalText: '把 4 管魔法药水按颜色分装整齐',
     targetCount: 4,
     speedScale: 1.1,
     rewardCoins: 60,
@@ -1283,12 +1288,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 11,
     realmId: 'silverpelt_peak',
-    title: 'Silverpelt Star Connect',
-    zhTitle: '银毛星河连连星图',
+    title: 'Starlight Brick Breaker',
+    zhTitle: '星光打砖块',
     gameType: 'constellation',
-    goalText: 'Connect Glowing Stars to Light 3 Constellations',
-    zhGoalText: '连结发光星辰点亮 3 幅星族星座',
-    targetCount: 3,
+    goalText: 'Bounce the Star Orb to Smash 24 Gem Bricks',
+    zhGoalText: '接住星光球击碎 24 块彩色宝石砖',
+    targetCount: 24,
     speedScale: 1.1,
     rewardCoins: 65,
     rewardAccessoryId: 'crystal_wings',
@@ -1297,12 +1302,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 12,
     realmId: 'silverpelt_peak',
-    title: 'Blossom Crown Loom',
-    zhTitle: '花冠编织工坊',
+    title: 'Meadow Mouse Bonk',
+    zhTitle: '草地打地鼠',
     gameType: 'flower',
-    goalText: 'Weave 3 Magical Flower Crowns for Clan Leaders',
-    zhGoalText: '为族长编织 3 顶魔法花冠',
-    targetCount: 3,
+    goalText: 'Tap Fast to Catch 18 Sneaky Meadow Mice',
+    zhGoalText: '快速点击抓住 18 只调皮的草地小老鼠',
+    targetCount: 18,
     speedScale: 1.15,
     rewardCoins: 80,
     rewardKitId: 'starlightkit',
@@ -1660,29 +1665,29 @@ export function getRealmById(id: string): RealmInfo {
 export function getGameTypeLabel(type: MiniGameType, _lang: LangMode = 'en'): string {
   switch (type) {
     case 'leap':
-      return 'Trail & Cat Duels';
+      return 'Flappy Cat';
     case 'match':
       return 'Herb Match-3';
     case 'catch':
-      return 'Starlight Catch';
+      return 'Berry Ninja';
     case 'duel':
-      return 'Battle Arena';
+      return 'Bubble Shooter';
     case 'clinic':
-      return 'Healing Clinic';
+      return 'Suika Merge';
     case 'bubble':
-      return 'Firefly Pop';
+      return 'Block Blast';
     case 'memory':
-      return 'Memory Flip';
+      return '2048 Gems';
     case 'rhythm':
-      return 'Melody Stones';
+      return 'Piano Tiles';
     case 'treasure':
-      return 'Treasure Hunt';
+      return 'Cat Snake';
     case 'bake':
-      return 'Cat Bakery';
+      return 'Potion Sort';
     case 'constellation':
-      return 'Star Connect';
+      return 'Brick Breaker';
     case 'flower':
-      return 'Crown Loom';
+      return 'Mouse Bonk';
     default:
       return 'Warrior Game';
   }

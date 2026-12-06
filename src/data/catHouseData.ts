@@ -1,8 +1,35 @@
 import catHouseBlossomImg from '../assets/images/cat_house_blossom_den_1796532020659.jpg';
 import catHouseOakImg from '../assets/images/cat_house_oak_den_1796532017521.jpg';
 import catHouseStarclanImg from '../assets/images/cat_house_starclan_den_1796532020055.jpg';
+import denBowlToysImg from '../assets/images/den_bowl_toys_1796535603151.jpg';
+import denGardenCatmintImg from '../assets/images/den_garden_catmint_1796535603090.jpg';
+import denHerbLanternImg from '../assets/images/den_herb_lantern_1796535604032.jpg';
+import denNestCozyImg from '../assets/images/den_nest_cozy_1796535600095.jpg';
+import denTowerOakImg from '../assets/images/den_tower_oak_1796535601486.jpg';
 
 export type CatHouseSlot = 'bed' | 'tower' | 'rug' | 'lights' | 'toy' | 'plant';
+
+export interface DecorPosition {
+  x: number; // normalized 0..1 across Den canvas width
+  y: number; // normalized 0..1 across Den canvas height
+}
+
+export const DEN_PROP_IMAGES = {
+  bed: denNestCozyImg,
+  tower: denTowerOakImg,
+  plant: denGardenCatmintImg,
+  toy: denBowlToysImg,
+  lights: denHerbLanternImg,
+} as const;
+
+export const DEFAULT_DECOR_POSITIONS: Record<CatHouseSlot, DecorPosition> = {
+  lights: { x: 0.24, y: 0.27 },
+  tower: { x: 0.16, y: 0.78 },
+  rug: { x: 0.52, y: 0.83 },
+  bed: { x: 0.30, y: 0.84 },
+  toy: { x: 0.76, y: 0.84 },
+  plant: { x: 0.86, y: 0.77 },
+};
 
 export interface CatHouseTheme {
   id: string;
@@ -19,6 +46,7 @@ export interface CatHouseDecorItem {
   slot: CatHouseSlot;
   cost: number;
   description: string;
+  previewFilter?: string;
 }
 
 export interface CatHouseState {
@@ -26,6 +54,7 @@ export interface CatHouseState {
   ownedThemeIds: string[];
   ownedDecorIds: string[];
   placedDecor: Record<CatHouseSlot, string | null>;
+  decorPositions: Record<CatHouseSlot, DecorPosition>;
   guestCatIds: string[];
   petHearts: number;
   petCare: PetCareState;
@@ -320,6 +349,7 @@ export const DEFAULT_CAT_HOUSE: CatHouseState = {
     toy: 'milk_fish_bowl',
     plant: null,
   },
+  decorPositions: { ...DEFAULT_DECOR_POSITIONS },
   guestCatIds: [],
   petHearts: 0,
   petCare: DEFAULT_PET_CARE,
