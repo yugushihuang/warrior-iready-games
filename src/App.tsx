@@ -27,6 +27,7 @@ const DEFAULT_PROGRESS: AdventureProgress = {
   unlockedLevel: 1,
   completedLevels: {},
   masteredWords: {},
+  seenGateWordIds: {},
   answeredSkillIds: {},
   ownedAccessories: [],
   ownedKits: [],
@@ -55,6 +56,10 @@ function loadProgress(): AdventureProgress {
       },
       completedLevels: parsed.completedLevels || {},
       masteredWords: parsed.masteredWords || {},
+      seenGateWordIds: {
+        ...(parsed.masteredWords || {}),
+        ...(parsed.seenGateWordIds || {}),
+      },
       answeredSkillIds: parsed.answeredSkillIds || {},
       ownedAccessories: Array.isArray(parsed.ownedAccessories)
         ? parsed.ownedAccessories
@@ -102,7 +107,29 @@ export default function App() {
     setPendingGate({ level: playingLevel, starsEarned });
   };
 
-  const handleGatePassed = (wordIds: string[], skillQuestionId: string) => {
+  const handleMarkLearned = (wordIds: string[], skillIds: string[]) => {
+    if (wordIds.length === 0 && skillIds.length === 0) return;
+    setProgress((prev) => {
+      const nextSeen = { ...prev.seenGateWordIds };
+      const nextMastered = { ...prev.masteredWords };
+      wordIds.forEach((id) => {
+        nextSeen[id] = true;
+        nextMastered[id] = true;
+      });
+      const nextSkills = { ...prev.answeredSkillIds };
+      skillIds.forEach((id) => {
+        nextSkills[id] = true;
+      });
+      return {
+        ...prev,
+        seenGateWordIds: nextSeen,
+        masteredWords: nextMastered,
+        answeredSkillIds: nextSkills,
+      };
+    });
+  };
+
+  const handleGatePassed = (wordIds: string[], skillQuestionIds: string[]) => {
     if (!pendingGate) return;
     const { level, starsEarned } = pendingGate;
 
@@ -112,13 +139,15 @@ export default function App() {
         [level.id]: Math.max(prev.completedLevels[level.id] || 0, starsEarned),
       };
       const nextMastered = { ...prev.masteredWords };
+      const nextSeen = { ...prev.seenGateWordIds };
       wordIds.forEach((id) => {
         nextMastered[id] = true;
+        nextSeen[id] = true;
       });
-      const nextAnsweredSkills = {
-        ...prev.answeredSkillIds,
-        [skillQuestionId]: true,
-      };
+      const nextAnsweredSkills = { ...prev.answeredSkillIds };
+      skillQuestionIds.forEach((id) => {
+        nextAnsweredSkills[id] = true;
+      });
 
       const nextAccessories = [...prev.ownedAccessories];
       if (level.rewardAccessoryId && !nextAccessories.includes(level.rewardAccessoryId)) {
@@ -146,6 +175,7 @@ export default function App() {
         unlockedLevel: Math.max(prev.unlockedLevel, Math.min(12, level.id + 1)),
         completedLevels: nextCompleted,
         masteredWords: nextMastered,
+        seenGateWordIds: nextSeen,
         answeredSkillIds: nextAnsweredSkills,
         ownedAccessories: nextAccessories,
         ownedKits: nextKits,
@@ -189,10 +219,10 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-dvh bg-[#faf6f0] text-[#292130]">
+    <div className="flex min-h-dvh w-full flex-col bg-[#faf6f0] text-[#292130]">
       {/* Top Bar Contract: 3 clean zones separated by gap-8 */}
-      <header className="sticky top-0 z-30 border-b border-[#e6dccf] bg-[#faf6f0]/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-5 py-3.5 sm:px-6">
+      <header className="pt-safe sticky top-0 z-30 w-full border-b border-[#e6dccf] bg-[#faf6f0]/95 backdrop-blur-sm">
+        <div className="px-safe flex w-full items-center justify-between gap-6 py-3 sm:px-7">
           {/* Zone 1: Single-element brand wordmark */}
           <button
             type="button"
@@ -265,8 +295,8 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="px-4 pt-5 sm:px-6 sm:pt-6">
+      {/* Main Content — fills 100% of remaining iPad screen */}
+      <main className="px-safe pb-safe flex w-full flex-1 flex-col pt-4 sm:px-7 sm:pt-5">
         {playingLevel ? (
           <>
             {playingLevel.gameType === 'leap' && (
@@ -364,7 +394,9 @@ export default function App() {
           starsEarned={pendingGate.starsEarned}
           cat={activeCat}
           equipped={progress.equippedAccessories}
+          seenWordIds={progress.seenGateWordIds}
           answeredSkillIds={progress.answeredSkillIds}
+          onMarkLearned={handleMarkLearned}
           onGatePassed={handleGatePassed}
           onGoNextLevel={handleGoNextLevel}
           onGoStudio={handleGoStudioFromGate}

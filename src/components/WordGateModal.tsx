@@ -15,11 +15,11 @@ import {
   AdventureProgress,
   AdventureWord,
   COMPANION_KITS,
-  getWordsForLevel,
+  pickFreshGateWords,
 } from '../data/adventureData';
 import {
   IReadySkillQuestion,
-  pickGateSkillQuestion,
+  pickFreshGateSkills,
 } from '../data/ireadySkillBank';
 import { WarriorCat } from '../types';
 import { playBattleSfx, speakText, unlockSpeechOnGesture } from '../utils/audioAndIcon';
@@ -30,8 +30,10 @@ interface WordGateModalProps {
   starsEarned: number;
   cat: WarriorCat;
   equipped: AdventureProgress['equippedAccessories'];
+  seenWordIds: Record<string, boolean>;
   answeredSkillIds: Record<string, boolean>;
-  onGatePassed: (wordIds: string[], skillQuestionId: string) => void;
+  onMarkLearned: (wordIds: string[], skillIds: string[]) => void;
+  onGatePassed: (wordIds: string[], skillQuestionIds: string[]) => void;
   onGoNextLevel: () => void;
   onGoStudio: () => void;
   onCloseToMap: () => void;
@@ -66,70 +68,114 @@ function renderHighlightedSentence(sentence: string, highlightWord?: string) {
 
 type GateStage = 'memorize' | 'quiz' | 'celebrate';
 
+type QuizStep =
+  | { kind: 'meaning'; word: AdventureWord; options: string[] }
+  | { kind: 'spell'; word: AdventureWord }
+  | { kind: 'cloze'; word: AdventureWord; options: string[] }
+  | { kind: 'skill'; skill: IReadySkillQuestion; options: string[] };
+
 export function WordGateModal({
   level,
   starsEarned,
   cat,
   equipped,
+  seenWordIds,
   answeredSkillIds,
+  onMarkLearned,
   onGatePassed,
   onGoNextLevel,
   onGoStudio,
   onCloseToMap,
 }: WordGateModalProps) {
-  const words = useMemo<AdventureWord[]>(() => getWordsForLevel(level), [level]);
-
-  // Pick one fresh i-Ready skill challenge (e.g. -ion verb->noun, roots, multiple-meaning, shades, homophones)
-  const [skillQuestion] = useState<IReadySkillQuestion>(() =>
-    pickGateSkillQuestion(level.id, answeredSkillIds)
+  // Snapshot 4 brand-new unseen words & 4 brand-new unseen i-Ready skill questions on mount
+  const [words] = useState<AdventureWord[]>(() =>
+    pickFreshGateWords(level, seenWordIds, 4)
   );
+  const [skills] = useState<IReadySkillQuestion[]>(() =>
+    pickFreshGateSkills(level.id, answeredSkillIds, 4)
+  );
+
+  // Build 9 varied, non-repeating questions (~3-minute total study + quiz loop)
+  const quizSteps = useMemo<QuizStep[]>(() => {
+    const w0 = words[0];
+    const w1 = words[1] || w0;
+    const w2 = words[2] || w0;
+    const w3 = words[3] || w1;
+    const s0 = skills[0];
+    const s1 = skills[1] || s0;
+    const s2 = skills[2] || s0;
+    const s3 = skills[3] || s1;
+
+    const steps: QuizStep[] = [
+      { kind: 'meaning', word: w0, options: shuffle([w0.kidDef, ...w0.distractorDefs]) },
+      { kind: 'spell', word: w1 },
+      { kind: 'cloze', word: w2, options: shuffle([w2.word, ...w2.distractorWords]) },
+      {
+        kind: 'skill',
+        skill: s0,
+        options: shuffle([s0.correctAnswer, ...s0.distractors]),
+      },
+      { kind: 'meaning', word: w3, options: shuffle([w3.kidDef, ...w3.distractorDefs]) },
+      { kind: 'spell', word: w0 },
+      {
+        kind: 'skill',
+        skill: s1,
+        options: shuffle([s1.correctAnswer, ...s1.distractors]),
+      },
+      {
+        kind: 'skill',
+        skill: s2,
+        options: shuffle([s2.correctAnswer, ...s2.distractors]),
+      },
+      {
+        kind: 'skill',
+        skill: s3,
+        options: shuffle([s3.correctAnswer, ...s3.distractors]),
+      },
+    ];
+    return steps;
+  }, [words, skills]);
 
   const [stage, setStage] = useState<GateStage>('memorize');
 
-  // Stage 1: Study 3 words + 1 mini i-Ready Word Power rule card (indices 0, 1, 2 = words; 3 = skill rule card)
+  // Stage 1: Study 4 fresh words + 2 Word Power rule cards = 6 quick study cards
+  const totalStudyCards = words.length + Math.min(2, skills.length);
   const [studyIdx, setStudyIdx] = useState(0);
 
-  // Stage 2: 4-question trial (0 = Meaning, 1 = Letter-Tile Spelling, 2 = Story Cloze, 3 = i-Ready Skill Challenge)
+  // Stage 2: 9-question trial
   const [quizIdx, setQuizIdx] = useState(0);
   const [feedback, setFeedback] = useState<{
     kind: 'idle' | 'wrong' | 'right';
     message: string;
   }>({ kind: 'idle', message: '' });
 
-  const meaningOptions = useMemo(() => {
-    const w = words[0];
-    if (!w) return [];
-    return shuffle([w.kidDef, ...w.distractorDefs]);
-  }, [words]);
+  const currentQuiz = quizSteps[quizIdx];
+  const currentSpellWord =
+    currentQuiz?.kind === 'spell' ? currentQuiz.word.word.toLowerCase() : '';
 
-  const spellWord = words[1]?.word.toLowerCase() ?? 'gentle';
   const [availableTiles, setAvailableTiles] = useState<
     { id: number; ch: string; used: boolean }[]
-  >(() =>
-    shuffle(spellWord.split('').map((ch, idx) => ({ id: idx, ch, used: false })))
-  );
+  >([]);
   const [placedTileIds, setPlacedTileIds] = useState<number[]>([]);
   const [showSpellTip, setShowSpellTip] = useState(false);
 
-  const clozeOptions = useMemo(() => {
-    const w = words[2];
-    if (!w) return [];
-    return shuffle([w.word, ...w.distractorWords]);
-  }, [words]);
-
-  const skillOptions = useMemo(() => {
-    return shuffle([skillQuestion.correctAnswer, ...skillQuestion.distractors]);
-  }, [skillQuestion]);
-
+  // Re-initialize letter tiles whenever entering a spelling question
   useEffect(() => {
-    setAvailableTiles(
-      shuffle(spellWord.split('').map((ch, idx) => ({ id: idx, ch, used: false })))
-    );
-    setPlacedTileIds([]);
-    setShowSpellTip(false);
-  }, [spellWord]);
+    if (currentSpellWord) {
+      setAvailableTiles(
+        shuffle(
+          currentSpellWord.split('').map((ch, idx) => ({ id: idx, ch, used: false }))
+        )
+      );
+      setPlacedTileIds([]);
+      setShowSpellTip(false);
+    }
+  }, [currentSpellWord, quizIdx]);
 
-  const currentStudyWord = studyIdx < 3 ? words[studyIdx] : null;
+  const currentStudyWord = studyIdx < words.length ? words[studyIdx] : null;
+  const currentStudySkill =
+    studyIdx >= words.length ? skills[studyIdx - words.length] || skills[0] : null;
+
   const unlockedAccessory = level.rewardAccessoryId
     ? ACCESSORIES.find((a) => a.id === level.rewardAccessoryId)
     : null;
@@ -145,7 +191,7 @@ export function WordGateModal({
   const handleNextStudyCard = () => {
     unlockSpeechOnGesture();
     playBattleSfx('correct');
-    if (studyIdx < 3) {
+    if (studyIdx < totalStudyCards - 1) {
       setStudyIdx((i) => i + 1);
     } else {
       setStage('quiz');
@@ -154,32 +200,39 @@ export function WordGateModal({
     }
   };
 
-  const advanceQuizOrFinish = () => {
+  const advanceQuizOrFinish = (solvedWordId?: string, solvedSkillId?: string) => {
+    if (solvedWordId || solvedSkillId) {
+      onMarkLearned(
+        solvedWordId ? [solvedWordId] : [],
+        solvedSkillId ? [solvedSkillId] : []
+      );
+    }
+
     setTimeout(() => {
       setFeedback({ kind: 'idle', message: '' });
-      if (quizIdx < 3) {
+      if (quizIdx < quizSteps.length - 1) {
         setQuizIdx((q) => q + 1);
       } else {
         playBattleSfx('victory');
         onGatePassed(
           words.map((w) => w.id),
-          skillQuestion.id
+          skills.map((s) => s.id)
         );
         setStage('celebrate');
       }
-    }, 900);
+    }, 850);
   };
 
   const handleMeaningPick = (choice: string) => {
-    if (feedback.kind === 'right') return;
-    const target = words[0];
+    if (feedback.kind === 'right' || currentQuiz.kind !== 'meaning') return;
+    const target = currentQuiz.word;
     if (choice === target.kidDef) {
       playBattleSfx('correct');
       setFeedback({
         kind: 'right',
         message: `Spot on! You remembered "${target.word}"!`,
       });
-      advanceQuizOrFinish();
+      advanceQuizOrFinish(target.id);
     } else {
       playBattleSfx('hurt');
       setFeedback({
@@ -190,7 +243,7 @@ export function WordGateModal({
   };
 
   const handlePickTile = (tileId: number) => {
-    if (feedback.kind === 'right') return;
+    if (feedback.kind === 'right' || currentQuiz.kind !== 'spell') return;
     const tile = availableTiles.find((t) => t.id === tileId);
     if (!tile || tile.used) return;
 
@@ -202,22 +255,22 @@ export function WordGateModal({
     setPlacedTileIds(nextPlaced);
     setFeedback({ kind: 'idle', message: '' });
 
-    if (nextPlaced.length === spellWord.length) {
+    if (nextPlaced.length === currentSpellWord.length) {
       const spelled = nextPlaced
         .map((id) => nextTiles.find((t) => t.id === id)?.ch ?? '')
         .join('');
-      if (spelled === spellWord) {
+      if (spelled === currentSpellWord) {
         playBattleSfx('correct');
         setFeedback({
           kind: 'right',
-          message: `Perfect spelling: ${spellWord.toUpperCase()}!`,
+          message: `Perfect spelling: ${currentSpellWord.toUpperCase()}!`,
         });
-        advanceQuizOrFinish();
+        advanceQuizOrFinish(currentQuiz.word.id);
       } else {
         playBattleSfx('hurt');
         setFeedback({
           kind: 'wrong',
-          message: `Close! Tap any placed letter to remove it. Tip: ${words[1].spellHint}`,
+          message: `Close! Tap any placed letter to remove it. Tip: ${currentQuiz.word.spellHint}`,
         });
       }
     }
@@ -234,17 +287,21 @@ export function WordGateModal({
   };
 
   const handleRevealNextLetter = () => {
+    if (currentQuiz.kind !== 'spell') return;
     setShowSpellTip(true);
     const currentStr = placedTileIds
       .map((id) => availableTiles.find((t) => t.id === id)?.ch ?? '')
       .join('');
     let prefixLen = 0;
-    while (prefixLen < currentStr.length && currentStr[prefixLen] === spellWord[prefixLen]) {
+    while (
+      prefixLen < currentStr.length &&
+      currentStr[prefixLen] === currentSpellWord[prefixLen]
+    ) {
       prefixLen += 1;
     }
     const keptIds = placedTileIds.slice(0, prefixLen);
     const keptSet = new Set(keptIds);
-    const neededChar = spellWord[prefixLen];
+    const neededChar = currentSpellWord[prefixLen];
     const matchingTile = availableTiles.find(
       (t) => t.ch === neededChar && !keptSet.has(t.id)
     );
@@ -260,26 +317,26 @@ export function WordGateModal({
     setPlacedTileIds(nextPlaced);
     setFeedback({ kind: 'idle', message: '' });
 
-    if (nextPlaced.length === spellWord.length) {
+    if (nextPlaced.length === currentSpellWord.length) {
       playBattleSfx('correct');
       setFeedback({
         kind: 'right',
-        message: `Perfect spelling: ${spellWord.toUpperCase()}!`,
+        message: `Perfect spelling: ${currentSpellWord.toUpperCase()}!`,
       });
-      advanceQuizOrFinish();
+      advanceQuizOrFinish(currentQuiz.word.id);
     }
   };
 
   const handleClozePick = (wordChoice: string) => {
-    if (feedback.kind === 'right') return;
-    const target = words[2];
+    if (feedback.kind === 'right' || currentQuiz.kind !== 'cloze') return;
+    const target = currentQuiz.word;
     if (wordChoice === target.word) {
       playBattleSfx('correct');
       setFeedback({
         kind: 'right',
-        message: `Great fit! One last Word Power question to open the gate!`,
+        message: `Great fit! "${target.word}" completes the story!`,
       });
-      advanceQuizOrFinish();
+      advanceQuizOrFinish(target.id);
     } else {
       playBattleSfx('hurt');
       setFeedback({
@@ -290,54 +347,76 @@ export function WordGateModal({
   };
 
   const handleSkillPick = (choice: string) => {
-    if (feedback.kind === 'right') return;
-    if (choice === skillQuestion.correctAnswer) {
+    if (feedback.kind === 'right' || currentQuiz.kind !== 'skill') return;
+    const targetSkill = currentQuiz.skill;
+    if (choice === targetSkill.correctAnswer) {
       playBattleSfx('correct');
       setFeedback({
         kind: 'right',
-        message: `Brilliant! ${skillQuestion.explanation}`,
+        message: `Brilliant! ${targetSkill.explanation}`,
       });
-      advanceQuizOrFinish();
+      advanceQuizOrFinish(undefined, targetSkill.id);
     } else {
       playBattleSfx('hurt');
       setFeedback({
         kind: 'wrong',
-        message: `Not quite! Remember: ${skillQuestion.ruleSummary} (${skillQuestion.ruleExample})`,
+        message: `Not quite! Remember: ${targetSkill.ruleSummary} (${targetSkill.ruleExample})`,
       });
     }
   };
 
+  const quizProgressPct =
+    stage === 'quiz'
+      ? Math.round(((quizIdx + (feedback.kind === 'right' ? 1 : 0)) / quizSteps.length) * 100)
+      : Math.round(((studyIdx + 1) / totalStudyCards) * 100);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#292130]/65 p-4 backdrop-blur-sm">
-      <div className="anim-pop-in max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-[#e6dccf] bg-[#faf6f0] p-6 shadow-2xl sm:p-8">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#292130]/65 p-3 backdrop-blur-sm sm:p-6">
+      <div className="anim-pop-in max-h-[94dvh] w-full max-w-4xl overflow-y-auto rounded-3xl border border-[#e6dccf] bg-[#faf6f0] p-6 shadow-2xl sm:p-9">
         {/* Header Bar */}
-        <div className="flex items-center justify-between gap-4 border-b border-[#e6dccf] pb-4">
-          <div className="flex items-center gap-3">
-            <DressedCatPortrait cat={cat} equipped={equipped} className="h-14 w-14" />
-            <div>
-              <div className="text-xs font-semibold text-[#6d4c9c]">
-                Level {level.id} · StarClan Word Gate
+        <div className="border-b border-[#e6dccf] pb-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <DressedCatPortrait cat={cat} equipped={equipped} className="h-14 w-14" />
+              <div>
+                <div className="text-xs font-semibold text-[#6d4c9c]">
+                  Level {level.id} · StarClan Word &amp; Skill Gate
+                </div>
+                <h2 className="font-display text-xl font-bold text-[#292130]">
+                  {stage === 'memorize'
+                    ? studyIdx < words.length
+                      ? 'Learn New Words'
+                      : 'Word Power Rule'
+                    : stage === 'quiz'
+                      ? 'Pass the 9-Question Gate Trial'
+                      : 'StarClan Gate Unlocked!'}
+                </h2>
               </div>
-              <h2 className="font-display text-xl font-bold text-[#292130]">
-                {stage === 'memorize'
-                  ? studyIdx < 3
-                    ? 'Learn the Gate Words'
-                    : 'Word Power Rule'
-                  : stage === 'quiz'
-                    ? 'Pass the Gate Trial to Unlock Next Level'
-                    : 'StarClan Gate Unlocked!'}
-              </h2>
             </div>
+
+            {stage !== 'celebrate' && (
+              <div className="font-num text-sm font-bold text-[#5d5368]">
+                {stage === 'memorize'
+                  ? `Study ${studyIdx + 1}/${totalStudyCards}`
+                  : `Q ${quizIdx + 1}/${quizSteps.length}`}
+              </div>
+            )}
           </div>
 
+          {/* Slim Progress Track */}
           {stage !== 'celebrate' && (
-            <div className="font-num text-sm font-bold text-[#5d5368]">
-              {stage === 'memorize' ? `${studyIdx + 1}/4` : `${quizIdx + 1}/4`}
+            <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#e6dccf]">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  stage === 'memorize' ? 'bg-[#6d4c9c]' : 'bg-[#d94b75]'
+                }`}
+                style={{ width: `${quizProgressPct}%` }}
+              />
             </div>
           )}
         </div>
 
-        {/* STAGE 1: MEMORIZE 3 WORDS + 1 WORD POWER RULE CARD */}
+        {/* STAGE 1: MEMORIZE 4 FRESH WORDS + 2 WORD POWER RULE CARDS */}
         {stage === 'memorize' && (
           <div className="mt-6">
             {currentStudyWord ? (
@@ -345,7 +424,7 @@ export function WordGateModal({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="text-xs font-medium text-[#7f748c]">
-                      Word {studyIdx + 1} of 3 ·{' '}
+                      New Word {studyIdx + 1} of {words.length} ·{' '}
                       <span className="font-num">{currentStudyWord.syllables}</span>
                     </div>
                     <div className="font-display mt-1 text-4xl font-bold tracking-tight text-[#292130]">
@@ -399,19 +478,18 @@ export function WordGateModal({
                   </div>
                 </div>
               </div>
-            ) : (
-              /* Card 4: Mini i-Ready Word Power Rule Lesson */
+            ) : currentStudySkill ? (
               <div className="rounded-2xl border border-[#e6dccf] bg-white p-6">
                 <div className="flex items-center justify-between gap-3">
                   <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6d4c9c]">
                     <Wand2 className="h-4 w-4" />
-                    {skillQuestion.skillBadge}
+                    {currentStudySkill.skillBadge}
                   </div>
                   <button
                     type="button"
                     onClick={() =>
                       handleHear(
-                        `${skillQuestion.ruleTitle}. ${skillQuestion.ruleSummary}`
+                        `${currentStudySkill.ruleTitle}. ${currentStudySkill.ruleSummary}`
                       )
                     }
                     className="inline-flex items-center gap-1.5 rounded-xl border border-[#e6dccf] bg-[#faf6f0] px-3.5 py-2 text-xs font-semibold text-[#292130] hover:bg-[#f3ece2]"
@@ -422,26 +500,26 @@ export function WordGateModal({
                 </div>
 
                 <h3 className="font-display mt-3 text-2xl font-bold text-[#292130]">
-                  {skillQuestion.ruleTitle}
+                  {currentStudySkill.ruleTitle}
                 </h3>
                 <p className="mt-2 text-base leading-relaxed text-[#5d5368]">
-                  {skillQuestion.ruleSummary}
+                  {currentStudySkill.ruleSummary}
                 </p>
 
                 <div className="mt-5 rounded-xl bg-[#faf6f0] p-4">
                   <div className="text-xs font-semibold text-[#7f748c]">Example</div>
                   <div className="mt-1 text-base font-bold text-[#d94b75]">
-                    {skillQuestion.ruleExample}
+                    {currentStudySkill.ruleExample}
                   </div>
                 </div>
               </div>
-            )}
+            ) : null}
 
-            <div className="mt-5 flex items-center justify-between gap-3">
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs font-medium text-[#7f748c]">
-                {studyIdx < 3
-                  ? `${words.map((w) => w.word).join(' · ')} · Word Rule`
-                  : 'Ready for the 4-question gate trial!'}
+                {studyIdx < totalStudyCards - 1
+                  ? words.map((w) => w.word).join(' · ')
+                  : 'Ready for your 9-question gate challenge!'}
               </div>
 
               <button
@@ -450,29 +528,29 @@ export function WordGateModal({
                 className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#d94b75] px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-[#be3b62]"
               >
                 <Check className="h-4 w-4" />
-                {studyIdx < 2
+                {studyIdx < words.length - 1
                   ? 'Got It! Next Word'
-                  : studyIdx === 2
-                    ? 'See Word Power Rule'
-                    : 'Start Gate Trial'}
+                  : studyIdx < totalStudyCards - 1
+                    ? 'Next Word Power Rule'
+                    : 'Start 9-Question Trial'}
               </button>
             </div>
           </div>
         )}
 
-        {/* STAGE 2: 4-QUESTION GATE TRIAL */}
-        {stage === 'quiz' && (
+        {/* STAGE 2: 9-QUESTION NON-REPEATING GATE TRIAL */}
+        {stage === 'quiz' && currentQuiz && (
           <div className="mt-6">
-            {/* Q1: Meaning Match */}
-            {quizIdx === 0 && (
+            {/* Meaning Match */}
+            {currentQuiz.kind === 'meaning' && (
               <div className="rounded-2xl border border-[#e6dccf] bg-white p-6">
                 <div className="flex items-center justify-between gap-3">
                   <div className="text-xs font-semibold text-[#6d4c9c]">
-                    Question 1 of 4 · Word Meaning
+                    Question {quizIdx + 1} of {quizSteps.length} · Word Meaning
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleHear(words[0].word)}
+                    onClick={() => handleHear(currentQuiz.word.word)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-[#e6dccf] px-3 py-1.5 text-xs font-semibold text-[#292130] hover:bg-[#faf6f0]"
                   >
                     <Volume2 className="h-3.5 w-3.5 text-[#d94b75]" />
@@ -481,11 +559,11 @@ export function WordGateModal({
                 </div>
 
                 <h3 className="font-display mt-3 text-2xl font-bold text-[#292130]">
-                  What does "{words[0].word}" mean?
+                  What does &ldquo;{currentQuiz.word.word}&rdquo; mean?
                 </h3>
 
                 <div className="mt-5 grid grid-cols-1 gap-3">
-                  {meaningOptions.map((opt) => (
+                  {currentQuiz.options.map((opt) => (
                     <button
                       key={opt}
                       type="button"
@@ -499,17 +577,17 @@ export function WordGateModal({
               </div>
             )}
 
-            {/* Q2: Letter-Tile Spelling */}
-            {quizIdx === 1 && (
+            {/* Interactive Letter-Tile Spelling */}
+            {currentQuiz.kind === 'spell' && (
               <div className="rounded-2xl border border-[#e6dccf] bg-white p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs font-semibold text-[#6d4c9c]">
-                    Question 2 of 4 · Spell the Word
+                    Question {quizIdx + 1} of {quizSteps.length} · Spell the Word
                   </div>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => handleHear(words[1].word)}
+                      onClick={() => handleHear(currentQuiz.word.word)}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-[#e6dccf] px-3 py-1.5 text-xs font-semibold text-[#292130] hover:bg-[#faf6f0]"
                     >
                       <Volume2 className="h-3.5 w-3.5 text-[#d94b75]" />
@@ -527,17 +605,17 @@ export function WordGateModal({
                 </div>
 
                 <h3 className="font-display mt-3 text-xl font-bold text-[#292130]">
-                  Spell the word that means: "{words[1].kidDef}"
+                  Spell the word that means: &ldquo;{currentQuiz.word.kidDef}&rdquo;
                 </h3>
 
                 {showSpellTip && (
                   <p className="mt-2 text-xs font-medium text-[#6d4c9c]">
-                    {words[1].spellHint}
+                    {currentQuiz.word.spellHint}
                   </p>
                 )}
 
                 <div className="mt-5 flex flex-wrap justify-center gap-2">
-                  {Array.from({ length: spellWord.length }).map((_, idx) => {
+                  {Array.from({ length: currentSpellWord.length }).map((_, idx) => {
                     const tileId = placedTileIds[idx];
                     const tile =
                       tileId !== undefined
@@ -581,16 +659,16 @@ export function WordGateModal({
               </div>
             )}
 
-            {/* Q3: Story Fill-in-the-Blank */}
-            {quizIdx === 2 && (
+            {/* Story Cloze */}
+            {currentQuiz.kind === 'cloze' && (
               <div className="rounded-2xl border border-[#e6dccf] bg-white p-6">
                 <div className="flex items-center justify-between gap-3">
                   <div className="text-xs font-semibold text-[#6d4c9c]">
-                    Question 3 of 4 · Story Clues
+                    Question {quizIdx + 1} of {quizSteps.length} · Story Clues
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleHear(words[2].storyCloze)}
+                    onClick={() => handleHear(currentQuiz.word.storyCloze)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-[#e6dccf] px-3 py-1.5 text-xs font-semibold text-[#292130] hover:bg-[#faf6f0]"
                   >
                     <Volume2 className="h-3.5 w-3.5 text-[#d94b75]" />
@@ -599,14 +677,14 @@ export function WordGateModal({
                 </div>
 
                 <h3 className="font-display mt-3 text-xl font-bold leading-snug text-[#292130]">
-                  {words[2].storyCloze}
+                  {currentQuiz.word.storyCloze}
                 </h3>
                 <p className="mt-1.5 text-xs text-[#7f748c]">
                   Pick the best word to finish the Warrior Cat story.
                 </p>
 
                 <div className="mt-5 grid grid-cols-2 gap-3">
-                  {clozeOptions.map((wordOpt) => (
+                  {currentQuiz.options.map((wordOpt) => (
                     <button
                       key={wordOpt}
                       type="button"
@@ -620,18 +698,19 @@ export function WordGateModal({
               </div>
             )}
 
-            {/* Q4: i-Ready Word Power Skill Boss Question! */}
-            {quizIdx === 3 && (
+            {/* i-Ready Word Power Skill Question */}
+            {currentQuiz.kind === 'skill' && (
               <div className="rounded-2xl border border-[#e6dccf] bg-white p-6">
                 <div className="flex items-center justify-between gap-3">
                   <div className="text-xs font-semibold text-[#6d4c9c]">
-                    Question 4 of 4 · {skillQuestion.skillBadge}
+                    Question {quizIdx + 1} of {quizSteps.length} ·{' '}
+                    {currentQuiz.skill.skillBadge}
                   </div>
                   <button
                     type="button"
                     onClick={() =>
                       handleHear(
-                        `${skillQuestion.prompt} ${skillQuestion.sentence || ''}`
+                        `${currentQuiz.skill.prompt} ${currentQuiz.skill.sentence || ''}`
                       )
                     }
                     className="inline-flex items-center gap-1.5 rounded-lg border border-[#e6dccf] px-3 py-1.5 text-xs font-semibold text-[#292130] hover:bg-[#faf6f0]"
@@ -642,20 +721,20 @@ export function WordGateModal({
                 </div>
 
                 <h3 className="font-display mt-3 text-xl font-bold leading-snug text-[#292130]">
-                  {skillQuestion.prompt}
+                  {currentQuiz.skill.prompt}
                 </h3>
 
-                {skillQuestion.sentence && (
+                {currentQuiz.skill.sentence && (
                   <p className="mt-3 rounded-xl bg-[#faf6f0] p-3.5 text-sm leading-relaxed text-[#292130]">
                     {renderHighlightedSentence(
-                      skillQuestion.sentence,
-                      skillQuestion.highlightWord
+                      currentQuiz.skill.sentence,
+                      currentQuiz.skill.highlightWord
                     )}
                   </p>
                 )}
 
                 <div className="mt-5 grid grid-cols-1 gap-3">
-                  {skillOptions.map((opt) => (
+                  {currentQuiz.options.map((opt) => (
                     <button
                       key={opt}
                       type="button"
@@ -706,8 +785,8 @@ export function WordGateModal({
             </h3>
 
             <p className="mt-2 text-sm text-[#5d5368]">
-              You mastered {words.map((w) => w.word).join(', ')}, aced{' '}
-              {skillQuestion.skillBadge}, and earned +{level.rewardCoins} Star Coins!
+              You mastered {words.map((w) => w.word).join(', ')}, solved 4 i-Ready
+              Word Power challenges, and earned +{level.rewardCoins} Star Coins!
             </p>
 
             {(unlockedAccessory || unlockedKit) && (

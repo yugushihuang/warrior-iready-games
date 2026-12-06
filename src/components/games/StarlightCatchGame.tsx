@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Heart, RotateCcw, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, Heart, RotateCcw, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AdventureLevel,
@@ -40,6 +40,7 @@ interface Spark {
 const CANVAS_W = 860;
 const CANVAS_H = 440;
 const CATCHER_Y = 368;
+const ROUND_SECONDS = 60;
 
 export function StarlightCatchGame({
   level,
@@ -57,6 +58,7 @@ export function StarlightCatchGame({
   const [caught, setCaught] = useState(0);
   const [streak, setStreak] = useState(0);
   const [hearts, setHearts] = useState(4);
+  const [secondsLeft, setSecondsLeft] = useState(ROUND_SECONDS);
 
   const stateRef = useRef({
     catX: CANVAS_W / 2,
@@ -95,9 +97,33 @@ export function StarlightCatchGame({
     setCaught(0);
     setStreak(0);
     setHearts(4);
+    setSecondsLeft(ROUND_SECONDS);
     setPhase('playing');
     playBattleSfx('correct');
   }, []);
+
+  // 1-minute max play cap so every round leads straight into the ~3-min Word Gate
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const id = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          const s = stateRef.current;
+          if (s.running) {
+            s.running = false;
+            playBattleSfx('victory');
+            setPhase('won');
+            const ratio = s.caught / Math.max(1, level.targetCount);
+            const stars = ratio >= 0.85 ? 3 : ratio >= 0.45 ? 2 : 1;
+            setTimeout(() => onGoalReached(stars), 800);
+          }
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [phase, level.targetCount, onGoalReached]);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -443,9 +469,9 @@ export function StarlightCatchGame({
   }, [cat, equipped, level.speedScale, level.targetCount, onGoalReached, realm]);
 
   return (
-    <div className="mx-auto w-full max-w-5xl">
+    <div className="flex w-full flex-1 flex-col">
       {/* HUD */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e6dccf] bg-white px-5 py-3.5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e6dccf] bg-white px-5 py-3">
         <div>
           <div className="text-xs font-medium text-[#7f748c]">
             Level {level.id} · {lang === 'bi' ? `${realm.name} / ${realm.zhName}` : realm.name}
@@ -456,6 +482,17 @@ export function StarlightCatchGame({
         </div>
 
         <div className="flex items-center gap-5">
+          <div
+            className={`flex items-center gap-1.5 text-sm font-semibold ${
+              secondsLeft <= 10 ? 'text-[#d94b75]' : 'text-[#5d5368]'
+            }`}
+          >
+            <Clock className="h-4 w-4" />
+            <span className="font-num text-base font-bold">
+              0:{String(secondsLeft).padStart(2, '0')}
+            </span>
+          </div>
+
           <div className="flex items-center gap-2 text-sm font-semibold text-[#292130]">
             <Sparkles className="h-4 w-4 text-[#c98617]" />
             <span className="font-num text-base">
@@ -491,15 +528,15 @@ export function StarlightCatchGame({
         </div>
       </div>
 
-      {/* Canvas Stage */}
-      <div className="relative overflow-hidden rounded-3xl border border-[#e6dccf] bg-[#292130] shadow-sm">
+      {/* Canvas Stage — expands edge-to-edge across iPad */}
+      <div className="relative flex min-h-[340px] flex-1 overflow-hidden rounded-3xl border border-[#e6dccf] bg-[#292130] shadow-sm">
         <canvas
           ref={canvasRef}
           width={CANVAS_W}
           height={CANVAS_H}
           onPointerMove={(e) => handlePointer(e.clientX)}
           onPointerDown={(e) => handlePointer(e.clientX)}
-          className="block h-auto w-full cursor-ew-resize touch-none select-none"
+          className="block h-full w-full cursor-ew-resize touch-none select-none"
         />
 
         {phase === 'ready' && (

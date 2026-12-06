@@ -1,4 +1,5 @@
 import { CATS } from './clansAndCats';
+import { IREADY_WORDS, SPELLING_EXTRA } from './ireadyWords';
 import { WarriorCat } from '../types';
 import warriorHeroForestImg from '../assets/images/warrior_hero_forest_1796514332559.jpg';
 import catCinderpeltImg from '../assets/images/cat_cinderpelt_pencil_1796513867796.jpg';
@@ -6,6 +7,16 @@ import catSpottedleafImg from '../assets/images/cat_spottedleaf_pencil_179651386
 import catBluestarImg from '../assets/images/cat_bluestar_pencil_1796513869636.jpg';
 import catSilverstreamImg from '../assets/images/cat_silverstream_pencil_1796513870771.jpg';
 import catLeafpoolImg from '../assets/images/cat_leafpool_pencil_1796513871531.jpg';
+import catSquirrelflightImg from '../assets/images/cat_squirrelflight_pencil_1796514868709.jpg';
+import catJayfeatherImg from '../assets/images/cat_jayfeather_pencil_1796514869443.jpg';
+import catMistystarImg from '../assets/images/cat_mistystar_pencil_1796514870273.jpg';
+import catMothwingImg from '../assets/images/cat_mothwing_pencil_1796514871076.jpg';
+import catTallstarImg from '../assets/images/cat_tallstar_pencil_1796514871311.jpg';
+import catHeathertailImg from '../assets/images/cat_heathertail_pencil_1796514888363.jpg';
+import catTawnypeltImg from '../assets/images/cat_tawnypelt_pencil_1796514890639.jpg';
+import catBlackstarImg from '../assets/images/cat_blackstar_pencil_1796514891282.jpg';
+import catLeafstarImg from '../assets/images/cat_leafstar_pencil_1796514892756.jpg';
+import catVioletshineImg from '../assets/images/cat_violetshine_pencil_1796514893424.jpg';
 import realmSunlitGladeImg from '../assets/images/realm_sunlit_glade_1796442932318.jpg';
 import realmBlossomStreamImg from '../assets/images/realm_blossom_stream_1796442933606.jpg';
 import realmMoonpoolMeadowImg from '../assets/images/realm_moonpool_meadow_1796442932382.jpg';
@@ -96,6 +107,7 @@ export interface AdventureProgress {
   unlockedLevel: number;
   completedLevels: Record<number, number>; // levelId -> stars (1..3)
   masteredWords: Record<string, boolean>;
+  seenGateWordIds: Record<string, boolean>;
   answeredSkillIds: Record<string, boolean>;
   ownedAccessories: string[];
   ownedKits: string[];
@@ -110,8 +122,18 @@ export const CAT_PORTRAIT_IMAGES: Record<string, string> = {
   firestar: '/assets/aistudio/image_85cac880.png',
   spottedleaf: catSpottedleafImg,
   bluestar: catBluestarImg,
-  silverstream: catSilverstreamImg,
   leafpool: catLeafpoolImg,
+  squirrelflight: catSquirrelflightImg,
+  jayfeather: catJayfeatherImg,
+  silverstream: catSilverstreamImg,
+  mistystar: catMistystarImg,
+  mothwing: catMothwingImg,
+  tallstar: catTallstarImg,
+  heathertail: catHeathertailImg,
+  tawnypelt: catTawnypeltImg,
+  blackstar: catBlackstarImg,
+  leafstar: catLeafstarImg,
+  violetshine: catVioletshineImg,
 };
 
 export const REALMS: RealmInfo[] = [
@@ -252,12 +274,27 @@ const EXTRA_HEROINES: WarriorCat[] = [
 ];
 
 const FEATURED_CAT_IDS = [
-  'cinderpelt',
+  // ThunderClan (7)
   'firestar',
+  'cinderpelt',
   'spottedleaf',
   'bluestar',
-  'silverstream',
   'leafpool',
+  'squirrelflight',
+  'jayfeather',
+  // RiverClan (3)
+  'silverstream',
+  'mistystar',
+  'mothwing',
+  // WindClan (2)
+  'tallstar',
+  'heathertail',
+  // ShadowClan (2)
+  'tawnypelt',
+  'blackstar',
+  // SkyClan (2)
+  'leafstar',
+  'violetshine',
 ];
 
 const ALL_CAT_POOL: WarriorCat[] = [...EXTRA_HEROINES, ...CATS];
@@ -1258,10 +1295,157 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   },
 ];
 
+function stripHtmlTags(text: string): string {
+  return text.replace(/<\/?[^>]+(>|$)/g, '');
+}
+
+const IREADY_EXTENDED_WORDS: AdventureWord[] = (() => {
+  const existing = new Set(ADVENTURE_WORDS.map((w) => w.word.toLowerCase()));
+  const filtered = IREADY_WORDS.filter((t) => !existing.has(t[0].toLowerCase()));
+  return filtered.map((t, idx) => {
+    const [word, tier, def, , , , sentence, , cloze, syl, , spellRule, trick] = t;
+    const otherDefs = [
+      filtered[(idx + 7) % filtered.length][2],
+      filtered[(idx + 19) % filtered.length][2],
+      filtered[(idx + 31) % filtered.length][2],
+    ] as [string, string, string];
+    const otherWords = [
+      filtered[(idx + 5) % filtered.length][0],
+      filtered[(idx + 13) % filtered.length][0],
+      filtered[(idx + 23) % filtered.length][0],
+    ] as [string, string, string];
+    return {
+      id: `ir_${word.toLowerCase()}`,
+      word,
+      syllables: syl,
+      zh: word,
+      kidDef: def.charAt(0).toUpperCase() + def.slice(1),
+      storyFull: stripHtmlTags(sentence),
+      storyCloze: cloze.replace(/____/g, '_____'),
+      distractorDefs: [
+        otherDefs[0].charAt(0).toUpperCase() + otherDefs[0].slice(1),
+        otherDefs[1].charAt(0).toUpperCase() + otherDefs[1].slice(1),
+        otherDefs[2].charAt(0).toUpperCase() + otherDefs[2].slice(1),
+      ],
+      distractorWords: otherWords,
+      spellHint: spellRule,
+      memoryTrick: trick,
+      levelId: tier === 1 ? 1 + (idx % 4) : tier === 2 ? 5 + (idx % 4) : 9 + (idx % 4),
+    };
+  });
+})();
+
+const SPELLING_EXTRA_WORDS: AdventureWord[] = (() => {
+  const existing = new Set([
+    ...ADVENTURE_WORDS.map((w) => w.word.toLowerCase()),
+    ...IREADY_EXTENDED_WORDS.map((w) => w.word.toLowerCase()),
+  ]);
+  const filtered = SPELLING_EXTRA.filter((t) => !existing.has(t[0].toLowerCase()));
+  return filtered.map((t, idx) => {
+    const [word, tier, def, syl, , spellRule, , cloze] = t;
+    const otherDefs = [
+      filtered[(idx + 5) % filtered.length][2],
+      filtered[(idx + 13) % filtered.length][2],
+      filtered[(idx + 23) % filtered.length][2],
+    ] as [string, string, string];
+    const otherWords = [
+      filtered[(idx + 7) % filtered.length][0],
+      filtered[(idx + 17) % filtered.length][0],
+      filtered[(idx + 29) % filtered.length][0],
+    ] as [string, string, string];
+    return {
+      id: `sp_${word.toLowerCase()}`,
+      word,
+      syllables: syl,
+      zh: word,
+      kidDef: def.charAt(0).toUpperCase() + def.slice(1),
+      storyFull: cloze.replace(/____/g, word),
+      storyCloze: cloze.replace(/____/g, '_____'),
+      distractorDefs: [
+        otherDefs[0].charAt(0).toUpperCase() + otherDefs[0].slice(1),
+        otherDefs[1].charAt(0).toUpperCase() + otherDefs[1].slice(1),
+        otherDefs[2].charAt(0).toUpperCase() + otherDefs[2].slice(1),
+      ],
+      distractorWords: otherWords,
+      spellHint: spellRule,
+      memoryTrick: spellRule,
+      levelId: tier === 1 ? 1 + (idx % 4) : tier === 2 ? 5 + (idx % 4) : 9 + (idx % 4),
+    };
+  });
+})();
+
+export const ALL_GATE_WORDS: AdventureWord[] = [
+  ...ADVENTURE_WORDS,
+  ...IREADY_EXTENDED_WORDS,
+  ...SPELLING_EXTRA_WORDS,
+];
+
+function shuffleList<T>(items: T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
 export function getWordsForLevel(level: AdventureLevel): AdventureWord[] {
   return level.wordIds
     .map((id) => ADVENTURE_WORDS.find((w) => w.id === id))
     .filter((w): w is AdventureWord => Boolean(w));
+}
+
+/**
+ * Picks `count` fresh, non-repeating words for a StarClan Word Gate.
+ * Prioritizes unseen words from this level first, then unseen words across the
+ * full 130+ Warrior Cats & i-Ready word pool so replaying Level 1 NEVER repeats
+ * the same quiz set!
+ */
+export function pickFreshGateWords(
+  level: AdventureLevel,
+  seenWordIds: Record<string, boolean>,
+  count = 4
+): AdventureWord[] {
+  const chosen: AdventureWord[] = [];
+  const chosenIds = new Set<string>();
+
+  const takeFrom = (pool: AdventureWord[]) => {
+    for (const w of pool) {
+      if (chosen.length >= count) break;
+      if (!chosenIds.has(w.id)) {
+        chosen.push(w);
+        chosenIds.add(w.id);
+      }
+    }
+  };
+
+  // 1. Unseen words specifically crafted for this level
+  const unseenLevelWords = getWordsForLevel(level).filter((w) => !seenWordIds[w.id]);
+  takeFrom(unseenLevelWords);
+
+  // 2. Unseen words matching this realm/difficulty band from the full 130+ word pool
+  const unseenNearBand = shuffleList(
+    ALL_GATE_WORDS.filter(
+      (w) =>
+        !seenWordIds[w.id] &&
+        !chosenIds.has(w.id) &&
+        Math.abs(w.levelId - level.id) <= 3
+    )
+  );
+  takeFrom(unseenNearBand);
+
+  // 3. Any remaining unseen word from the entire 130+ pool
+  const unseenAny = shuffleList(
+    ALL_GATE_WORDS.filter((w) => !seenWordIds[w.id] && !chosenIds.has(w.id))
+  );
+  takeFrom(unseenAny);
+
+  // 4. Only if all 130+ words have been mastered, reshuffle the entire pool
+  if (chosen.length < count) {
+    takeFrom(shuffleList(ALL_GATE_WORDS));
+  }
+
+  return chosen;
 }
 
 export function getRealmById(id: string): RealmInfo {

@@ -8,7 +8,7 @@ import {
   COMPANION_KITS,
   CompanionKitItem,
 } from '../data/adventureData';
-import { WarriorCat } from '../types';
+import { ClanName, WarriorCat } from '../types';
 import { playBattleSfx } from '../utils/audioAndIcon';
 import { CatAvatar } from './CatAvatar';
 import { DressedCatPortrait } from './DressedCatPortrait';
@@ -49,15 +49,30 @@ export function CatStudioView({
   onBuyKit,
 }: CatStudioViewProps) {
   const { lang } = progress;
-  const [tab, setTab] = useState<'cats' | 'accessories' | 'kits'>('accessories');
+  const [tab, setTab] = useState<'cats' | 'accessories' | 'kits'>('cats');
+  const [clanFilter, setClanFilter] = useState<'All' | ClanName>('All');
+
+  const clanOptions: ('All' | ClanName)[] = [
+    'All',
+    'ThunderClan',
+    'RiverClan',
+    'WindClan',
+    'ShadowClan',
+    'SkyClan',
+  ];
+
+  const visibleCats =
+    clanFilter === 'All'
+      ? ADVENTURE_CATS
+      : ADVENTURE_CATS.filter((c) => c.clan === clanFilter);
 
   const activeKit = progress.activeKitId
     ? COMPANION_KITS.find((k) => k.id === progress.activeKitId)
     : null;
 
   return (
-    <div className="mx-auto w-full max-w-6xl pb-16">
-      <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[340px_1fr]">
+    <div className="flex w-full flex-1 flex-col pb-4">
+      <div className="grid flex-1 grid-cols-1 items-stretch gap-6 lg:grid-cols-[360px_1fr]">
         {/* Left Live Dress-Up Preview Card */}
         <div className="rounded-3xl border border-[#e6dccf] bg-white p-7 text-center">
           <div className="text-xs font-semibold text-[#6d4c9c]">
@@ -210,45 +225,71 @@ export function CatStudioView({
             </div>
           )}
 
-          {/* TAB 2: Warrior Cats Roster */}
+          {/* TAB 2: Warrior Cats Roster (All 5 Clans) */}
           {tab === 'cats' && (
-            <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3">
-              {ADVENTURE_CATS.map((cat) => {
-                const isSelected = cat.id === activeCat.id;
-                const pencilUrl = CAT_PORTRAIT_IMAGES[cat.id];
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      playBattleSfx('correct');
-                      onSelectCat(cat.id);
-                    }}
-                    className={`flex flex-col items-center rounded-2xl border p-4 text-center transition-colors ${
-                      isSelected
-                        ? 'border-[#d94b75] bg-[#fff5f7]'
-                        : 'border-[#e6dccf] bg-[#faf6f0] hover:border-[#d94b75]/50'
-                    }`}
-                  >
-                    <div className="h-24 w-24 overflow-hidden rounded-full border border-[#e6dccf] bg-white p-1">
-                      {pencilUrl ? (
-                        <img
-                          src={pencilUrl}
-                          alt={cat.name}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-contain"
-                        />
-                      ) : (
-                        <CatAvatar cat={cat} className="h-full w-full" />
-                      )}
-                    </div>
-                    <div className="font-display mt-2.5 text-sm font-bold text-[#292130]">
-                      {cat.name}
-                    </div>
-                    <div className="text-xs text-[#7f748c]">{cat.clan}</div>
-                  </button>
-                );
-              })}
+            <div className="mt-5">
+              <div className="mb-4 flex flex-wrap items-center gap-2">
+                {clanOptions.map((clan) => {
+                  const count =
+                    clan === 'All'
+                      ? ADVENTURE_CATS.length
+                      : ADVENTURE_CATS.filter((c) => c.clan === clan).length;
+                  const active = clanFilter === clan;
+                  return (
+                    <button
+                      key={clan}
+                      type="button"
+                      onClick={() => setClanFilter(clan)}
+                      className={`whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        active
+                          ? 'bg-[#292130] text-white'
+                          : 'border border-[#e6dccf] bg-[#faf6f0] text-[#5d5368] hover:bg-[#f3ece2]'
+                      }`}
+                    >
+                      {clan === 'All' ? `All Clans (${count})` : `${clan} (${count})`}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                {visibleCats.map((cat) => {
+                  const isSelected = cat.id === activeCat.id;
+                  const pencilUrl = CAT_PORTRAIT_IMAGES[cat.id];
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => {
+                        playBattleSfx('correct');
+                        onSelectCat(cat.id);
+                      }}
+                      className={`flex flex-col items-center rounded-2xl border p-3.5 text-center transition-colors ${
+                        isSelected
+                          ? 'border-[#d94b75] bg-[#fff5f7]'
+                          : 'border-[#e6dccf] bg-[#faf6f0] hover:border-[#d94b75]/50'
+                      }`}
+                    >
+                      <div className="h-24 w-24 overflow-hidden rounded-full border border-[#e6dccf] bg-white p-1">
+                        {pencilUrl ? (
+                          <img
+                            src={pencilUrl}
+                            alt={cat.name}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-contain"
+                          />
+                        ) : (
+                          <CatAvatar cat={cat} className="h-full w-full" />
+                        )}
+                      </div>
+                      <div className="font-display mt-2.5 text-sm font-bold text-[#292130]">
+                        {cat.name}
+                      </div>
+                      <div className="text-xs font-medium text-[#6d4c9c]">{cat.clan}</div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 

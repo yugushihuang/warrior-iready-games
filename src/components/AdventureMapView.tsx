@@ -3,6 +3,7 @@ import { useState } from 'react';
 import {
   ACCESSORIES,
   ADVENTURE_LEVELS,
+  ALL_GATE_WORDS,
   AdventureLevel,
   AdventureProgress,
   COMPANION_KITS,
@@ -68,9 +69,9 @@ export function AdventureMapView({
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5 pb-12">
+    <div className="flex w-full flex-1 flex-col gap-4 pb-2">
       {/* Main Full-Bleed Storybook Game Stage: Ginger Warrior Cat in Sunlit Oak Forest */}
-      <section className="relative min-h-[340px] overflow-hidden rounded-3xl border border-[#e6dccf] bg-[#fbf7ee] shadow-sm sm:min-h-[390px]">
+      <section className="relative flex min-h-[380px] flex-1 flex-col overflow-hidden rounded-3xl border border-[#e6dccf] bg-[#fbf7ee] shadow-sm sm:min-h-[420px] lg:min-h-[450px]">
         <img
           src={HERO_BANNER_IMG}
           alt="Colored-pencil ginger tabby Warrior Cat with bright green eyes sitting on a mossy rock in a sunlit oak forest with marigolds and butterflies"
@@ -78,9 +79,9 @@ export function AdventureMapView({
           className="absolute inset-0 h-full w-full object-cover object-right"
         />
         {/* Soft warm-cream left scrim keeps text crystal clear while the forest and cat stay 100% vibrant */}
-        <div className="absolute inset-0 bg-gradient-to-r from-[#fbf7ee]/95 via-[#fbf7ee]/70 via-38% to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#fbf7ee]/95 via-[#fbf7ee]/68 via-36% to-transparent" />
 
-        <div className="relative z-10 flex min-h-[340px] flex-col justify-between px-6 py-8 sm:min-h-[390px] sm:px-10 sm:py-10">
+        <div className="relative z-10 flex flex-1 flex-col justify-between px-6 py-7 sm:px-10 sm:py-9">
           {/* Left Content Column */}
           <div className="max-w-md text-[#292130]">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-[#6d4c9c]">
@@ -160,7 +161,7 @@ export function AdventureMapView({
             <span aria-hidden="true">·</span>
             <span>
               <span className="font-num font-bold text-[#292130]">
-                {Object.keys(progress.masteredWords).length}/36
+                {Object.keys(progress.masteredWords).length}/{ALL_GATE_WORDS.length}
               </span>{' '}
               Words
             </span>

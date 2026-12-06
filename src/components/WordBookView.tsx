@@ -6,7 +6,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { ADVENTURE_WORDS, AdventureProgress } from '../data/adventureData';
+import { ALL_GATE_WORDS, AdventureProgress } from '../data/adventureData';
 import {
   ALL_IREADY_SKILL_QUESTIONS,
   IREADY_CHEAT_CARDS,
@@ -88,17 +88,17 @@ export function WordBookView({ progress, onSkillAnswered }: WordBookViewProps) {
 
   const filteredWords = useMemo(() => {
     if (wordFilter === 'mastered') {
-      return ADVENTURE_WORDS.filter((w) => masteredWords[w.id]);
+      return ALL_GATE_WORDS.filter((w) => masteredWords[w.id]);
     }
     if (wordFilter === 'upcoming') {
-      return ADVENTURE_WORDS.filter((w) => !masteredWords[w.id]);
+      return ALL_GATE_WORDS.filter((w) => !masteredWords[w.id]);
     }
-    return ADVENTURE_WORDS;
+    return ALL_GATE_WORDS;
   }, [wordFilter, masteredWords]);
 
   const practicePool = useMemo(() => {
-    const known = ADVENTURE_WORDS.filter((w) => masteredWords[w.id]);
-    return known.length > 0 ? known : ADVENTURE_WORDS.slice(0, 6);
+    const known = ALL_GATE_WORDS.filter((w) => masteredWords[w.id]);
+    return known.length > 0 ? known : ALL_GATE_WORDS.slice(0, 12);
   }, [masteredWords]);
 
   const currentFlash = practicePool[flashIdx % practicePool.length];
@@ -129,7 +129,7 @@ export function WordBookView({ progress, onSkillAnswered }: WordBookViewProps) {
     currentSkillQ && selectedChoice === currentSkillQ.correctAnswer;
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6 pb-16">
+    <div className="flex w-full flex-1 flex-col space-y-5 pb-4">
       {/* Top Mode Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-[#e6dccf] bg-white px-6 py-5">
         <div>
@@ -142,9 +142,9 @@ export function WordBookView({ progress, onSkillAnswered }: WordBookViewProps) {
             </span>{' '}
             Skills Mastered ·{' '}
             <span className="font-num font-bold text-[#6d4c9c]">
-              {Object.keys(masteredWords).length}/36
+              {Object.keys(masteredWords).length}/{ALL_GATE_WORDS.length}
             </span>{' '}
-            Adventure Words
+            Words Learned
           </div>
         </div>
 
@@ -397,7 +397,7 @@ export function WordBookView({ progress, onSkillAnswered }: WordBookViewProps) {
 
           <div className="inline-flex items-center gap-1 rounded-xl bg-[#f3ece2] p-1">
             {[
-              { id: 'all' as const, label: 'All 36 Words' },
+              { id: 'all' as const, label: `All ${ALL_GATE_WORDS.length} Words` },
               { id: 'mastered' as const, label: 'Mastered' },
               { id: 'upcoming' as const, label: 'To Learn' },
             ].map((f) => (

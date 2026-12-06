@@ -1,4 +1,4 @@
-import { Lightbulb, RotateCcw } from 'lucide-react';
+import { Clock, Lightbulb, RotateCcw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AdventureLevel, LangMode, RealmInfo } from '../../data/adventureData';
 import { playBattleSfx } from '../../utils/audioAndIcon';
@@ -35,6 +35,7 @@ const HERB_META: Record<
 };
 
 const GRID_SIZE = 6;
+const ROUND_SECONDS = 60;
 
 interface Cell {
   id: number;
@@ -260,6 +261,7 @@ export function HerbMatchGame({
     feather: 0,
   });
   const [comboText, setComboText] = useState('');
+  const [secondsLeft, setSecondsLeft] = useState(ROUND_SECONDS);
   const [status, setStatus] = useState<'playing' | 'won' | 'out_of_moves'>('playing');
 
   const resetGame = useCallback(() => {
@@ -278,8 +280,26 @@ export function HerbMatchGame({
       feather: 0,
     });
     setComboText('');
+    setSecondsLeft(ROUND_SECONDS);
     setStatus('playing');
   }, [maxMoves]);
+
+  // 1-minute round cap so short gameplay transitions into the ~3-minute Word Gate
+  useEffect(() => {
+    if (status !== 'playing') return;
+    const id = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setStatus('won');
+          playBattleSfx('victory');
+          setTimeout(() => onGoalReached(2), 800);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [status, onGoalReached]);
 
   const resolveBoard = useCallback(
     (
@@ -427,9 +447,9 @@ export function HerbMatchGame({
   const progressB = Math.min(counts[targetPair[1]], targetB);
 
   return (
-    <div className="mx-auto w-full max-w-4xl">
+    <div className="flex w-full flex-1 flex-col">
       {/* Top HUD */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e6dccf] bg-white px-5 py-3.5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e6dccf] bg-white px-5 py-3">
         <div>
           <div className="text-xs font-medium text-[#7f748c]">
             Level {level.id} · {lang === 'bi' ? `${realm.name} / ${realm.zhName}` : realm.name}
@@ -440,6 +460,17 @@ export function HerbMatchGame({
         </div>
 
         <div className="flex items-center gap-4">
+          <div
+            className={`flex items-center gap-1.5 text-sm font-semibold ${
+              secondsLeft <= 10 ? 'text-[#d94b75]' : 'text-[#5d5368]'
+            }`}
+          >
+            <Clock className="h-4 w-4" />
+            <span className="font-num text-base font-bold">
+              0:{String(secondsLeft).padStart(2, '0')}
+            </span>
+          </div>
+
           <div className="text-sm font-semibold text-[#5d5368]">
             {lang === 'bi' ? 'Moves · 剩余步数: ' : 'Moves: '}
             <span
@@ -471,7 +502,7 @@ export function HerbMatchGame({
       </div>
 
       {/* Main Layout: Left Potion Recipe + Right 6x6 Herb Board */}
-      <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-[280px_1fr]">
+      <div className="grid flex-1 grid-cols-1 items-stretch gap-5 lg:grid-cols-[320px_1fr]">
         {/* Left Potion Goals Panel */}
         <div className="flex flex-col justify-between rounded-3xl border border-[#e6dccf] bg-white p-5">
           <div>
@@ -542,8 +573,8 @@ export function HerbMatchGame({
         </div>
 
         {/* Right 6x6 Match-3 Board */}
-        <div className="relative flex items-center justify-center rounded-3xl border border-[#e6dccf] bg-[#f3ece2] p-4 sm:p-6">
-          <div className="grid w-full max-w-[430px] grid-cols-6 gap-2 sm:gap-2.5">
+        <div className="relative flex flex-1 items-center justify-center rounded-3xl border border-[#e6dccf] bg-[#f3ece2] p-4 sm:p-6">
+          <div className="grid aspect-square w-full max-w-[min(620px,calc(100dvh-215px))] grid-cols-6 gap-2.5 sm:gap-3">
             {board.map((row, r) =>
               row.map((cell, c) => {
                 const key = `${r},${c}`;
@@ -570,7 +601,7 @@ export function HerbMatchGame({
                       isHint ? 'anim-hint-pulse ring-4 ring-[#c98617]/50' : ''
                     }`}
                   >
-                    <HerbIcon kind={cell.kind} className="h-9 w-9 sm:h-11 sm:w-11" />
+                    <HerbIcon kind={cell.kind} className="h-10 w-10 sm:h-12 sm:w-12" />
                   </button>
                 );
               })

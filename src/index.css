@@ -25,11 +25,26 @@ body,
 #root {
   margin: 0;
   padding: 0;
+  width: 100%;
   min-height: 100dvh;
+  overflow-x: hidden;
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+}
+
+.px-safe {
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
 }
 
 .font-display {

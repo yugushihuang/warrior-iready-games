@@ -1250,3 +1250,68 @@ export function pickGateSkillQuestion(
     Math.floor(Math.random() * ALL_IREADY_SKILL_QUESTIONS.length)
   ];
 }
+
+/**
+ * Picks `count` non-repeating i-Ready skill questions across diverse skill
+ * categories (prioritizing unseen suffix transformers like -ion/-ness/-ly,
+ * prefixes, roots, multiple-meaning, shades of meaning, homophones, syn/ant).
+ */
+export function pickFreshGateSkills(
+  levelId: number,
+  answeredSkillIds: Record<string, boolean>,
+  count = 4
+): IReadySkillQuestion[] {
+  const shuffle = <T,>(arr: T[]): T[] => {
+    const c = [...arr];
+    for (let i = c.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [c[i], c[j]] = [c[j], c[i]];
+    }
+    return c;
+  };
+
+  const unseen = shuffle(
+    ALL_IREADY_SKILL_QUESTIONS.filter((q) => !answeredSkillIds[q.id])
+  );
+  const pool = unseen.length >= count ? unseen : shuffle(ALL_IREADY_SKILL_QUESTIONS);
+
+  const chosen: IReadySkillQuestion[] = [];
+  const chosenIds = new Set<string>();
+  const usedCategories = new Set<IReadySkillCategory>();
+
+  const pickOne = (candidates: IReadySkillQuestion[]) => {
+    const hit = candidates.find((q) => !chosenIds.has(q.id));
+    if (hit) {
+      chosen.push(hit);
+      chosenIds.add(hit.id);
+      usedCategories.add(hit.category);
+    }
+  };
+
+  // Always include 1 word_transform (e.g. -ion verb->noun, -ness, -ly) when available
+  pickOne(pool.filter((q) => q.category === 'word_transform' && q.levelAffinity === levelId));
+  if (chosen.length === 0) {
+    pickOne(pool.filter((q) => q.category === 'word_transform'));
+  }
+
+  // Next, pick unseen questions from distinct categories
+  for (const q of pool) {
+    if (chosen.length >= count) break;
+    if (!chosenIds.has(q.id) && !usedCategories.has(q.category)) {
+      chosen.push(q);
+      chosenIds.add(q.id);
+      usedCategories.add(q.category);
+    }
+  }
+
+  // Fill any remaining slots without repeating IDs
+  for (const q of pool) {
+    if (chosen.length >= count) break;
+    if (!chosenIds.has(q.id)) {
+      chosen.push(q);
+      chosenIds.add(q.id);
+    }
+  }
+
+  return chosen;
+}

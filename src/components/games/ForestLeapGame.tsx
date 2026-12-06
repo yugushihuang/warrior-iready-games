@@ -1,4 +1,4 @@
-import { Heart, RotateCcw, Sparkles } from 'lucide-react';
+import { Clock, Heart, RotateCcw, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AdventureLevel,
@@ -53,6 +53,7 @@ const CAT_X = 148;
 const CAT_R = 26;
 const GRAVITY = 0.62;
 const JUMP_VY = -12.6;
+const ROUND_SECONDS = 60;
 
 export function ForestLeapGame({
   level,
@@ -69,6 +70,7 @@ export function ForestLeapGame({
   const [phase, setPhase] = useState<'ready' | 'playing' | 'won' | 'retry'>('ready');
   const [collected, setCollected] = useState(0);
   const [hearts, setHearts] = useState(4);
+  const [secondsLeft, setSecondsLeft] = useState(ROUND_SECONDS);
 
   const stateRef = useRef({
     catY: GROUND_Y - CAT_R,
@@ -134,9 +136,33 @@ export function ForestLeapGame({
     };
     setCollected(0);
     setHearts(4);
+    setSecondsLeft(ROUND_SECONDS);
     setPhase('playing');
     playBattleSfx('correct');
   }, []);
+
+  // 1-minute max play cap so every short game round transitions into a ~3-min Word Gate
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const id = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          const s = stateRef.current;
+          if (s.running) {
+            s.running = false;
+            playBattleSfx('victory');
+            setPhase('won');
+            const ratio = s.collected / Math.max(1, level.targetCount);
+            const stars = ratio >= 0.85 ? 3 : ratio >= 0.45 ? 2 : 1;
+            setTimeout(() => onGoalReached(stars), 800);
+          }
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [phase, level.targetCount, onGoalReached]);
 
   const triggerJump = useCallback(() => {
     const s = stateRef.current;
@@ -626,9 +652,9 @@ export function ForestLeapGame({
   }, [cat, equipped, level.speedScale, level.targetCount, onGoalReached, realm]);
 
   return (
-    <div className="mx-auto w-full max-w-5xl">
+    <div className="flex w-full flex-1 flex-col">
       {/* Unobtrusive Top Game HUD */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e6dccf] bg-white px-5 py-3.5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e6dccf] bg-white px-5 py-3">
         <div className="min-w-0">
           <div className="text-xs font-medium text-[#7f748c]">
             Level {level.id} · {lang === 'bi' ? `${realm.name} / ${realm.zhName}` : realm.name}
@@ -638,7 +664,18 @@ export function ForestLeapGame({
           </h2>
         </div>
 
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-5">
+          <div
+            className={`flex items-center gap-1.5 text-sm font-semibold ${
+              secondsLeft <= 10 ? 'text-[#d94b75]' : 'text-[#5d5368]'
+            }`}
+          >
+            <Clock className="h-4 w-4" />
+            <span className="font-num text-base font-bold">
+              0:{String(secondsLeft).padStart(2, '0')}
+            </span>
+          </div>
+
           <div className="flex items-center gap-2 text-sm font-semibold text-[#292130]">
             <Sparkles className="h-4 w-4 text-[#c98617]" />
             <span className="font-num text-base">
@@ -669,8 +706,8 @@ export function ForestLeapGame({
         </div>
       </div>
 
-      {/* Main 2D Canvas Stage */}
-      <div className="relative overflow-hidden rounded-3xl border border-[#e6dccf] bg-[#292130] shadow-sm">
+      {/* Main 2D Canvas Stage — expands edge-to-edge across iPad */}
+      <div className="relative flex min-h-[340px] flex-1 overflow-hidden rounded-3xl border border-[#e6dccf] bg-[#292130] shadow-sm">
         <canvas
           ref={canvasRef}
           width={CANVAS_W}
@@ -678,7 +715,7 @@ export function ForestLeapGame({
           onPointerDown={() => {
             if (phase === 'playing') triggerJump();
           }}
-          className="block h-auto w-full cursor-pointer touch-none select-none"
+          className="block h-full w-full cursor-pointer touch-none select-none"
         />
 
         {/* Ready Overlay */}
