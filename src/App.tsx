@@ -1,5 +1,5 @@
 import { Sparkles } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdventureMapView } from './components/AdventureMapView';
 import { CatHouseView } from './components/CatHouseView';
 import { CatStudioView } from './components/CatStudioView';
@@ -15,6 +15,7 @@ import { MoonpoolRhythmGame } from './components/games/MoonpoolRhythmGame';
 import { StarConstellationGame } from './components/games/StarConstellationGame';
 import { StarlightCatchGame } from './components/games/StarlightCatchGame';
 import { TreasureHuntGame } from './components/games/TreasureHuntGame';
+import { DifficultyPickerModal } from './components/DifficultyPickerModal';
 import { WordBookView } from './components/WordBookView';
 import { WordGateModal } from './components/WordGateModal';
 import {
@@ -34,7 +35,12 @@ import {
   DEFAULT_CAT_HOUSE,
   DEFAULT_DECOR_POSITIONS,
   DEFAULT_PET_CARE,
+  DenLifeEvent,
+  GrowthStageId,
+  normalizeDecorId,
+  OutingSceneAction,
   PetFoodItem,
+  PetLifeLogEntry,
 } from './data/catHouseData';
 import {
   computeAdaptiveProfile,
@@ -78,12 +84,7 @@ function loadProgress(): AdventureProgress {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_PROGRESS;
     const parsed = JSON.parse(raw) as Partial<AdventureProgress>;
-    const hasCompletedAny =
-      parsed.completedLevels && Object.keys(parsed.completedLevels).length > 0;
-    const resolvedCatId =
-      !parsed.selectedCatId || (parsed.selectedCatId === 'spottedleaf' && !hasCompletedAny)
-        ? 'cinderpelt'
-        : parsed.selectedCatId;
+    const resolvedCatId = parsed.selectedCatId || 'cinderpelt';
 
     const mastered = parsed.masteredWords || {};
     const existingMemory: Record<string, WordMemoryRecord> = {
@@ -111,11 +112,23 @@ function loadProgress(): AdventureProgress {
         ? Array.from(new Set(['oak_den', ...parsedHouse.ownedThemeIds]))
         : DEFAULT_CAT_HOUSE.ownedThemeIds,
       ownedDecorIds: Array.isArray(parsedHouse?.ownedDecorIds)
-        ? Array.from(new Set(['moss_nest', ...parsedHouse.ownedDecorIds]))
+        ? Array.from(
+            new Set([
+              'moss_nest',
+              'milk_fish_bowl',
+              ...parsedHouse.ownedDecorIds
+                .map((id) => normalizeDecorId(id))
+                .filter((id): id is string => Boolean(id)),
+            ])
+          )
         : DEFAULT_CAT_HOUSE.ownedDecorIds,
       placedDecor: {
-        ...DEFAULT_CAT_HOUSE.placedDecor,
-        ...(parsedHouse?.placedDecor || {}),
+        bed: normalizeDecorId(parsedHouse?.placedDecor?.bed ?? DEFAULT_CAT_HOUSE.placedDecor.bed),
+        tower: normalizeDecorId(parsedHouse?.placedDecor?.tower ?? null),
+        rug: normalizeDecorId(parsedHouse?.placedDecor?.rug ?? null),
+        lights: normalizeDecorId(parsedHouse?.placedDecor?.lights ?? null),
+        toy: normalizeDecorId(parsedHouse?.placedDecor?.toy ?? DEFAULT_CAT_HOUSE.placedDecor.toy),
+        plant: normalizeDecorId(parsedHouse?.placedDecor?.plant ?? null),
       },
       decorPositions: {
         ...DEFAULT_DECOR_POSITIONS,
@@ -179,9 +192,14 @@ export default function App() {
   const [wordBookInitialTab, setWordBookInitialTab] = useState<'skills' | 'diary' | 'mistakes'>(
     'skills'
   );
+  const [pendingStart, setPendingStart] = useState<{
+    level: AdventureLevel;
+    isDaily: boolean;
+  } | null>(null);
   const [playingSession, setPlayingSession] = useState<{
     level: AdventureLevel;
     isDaily: boolean;
+    difficulty: GameDifficulty;
     runNonce: number;
   } | null>(null);
   const [pendingGate, setPendingGate] = useState<{
@@ -192,13 +210,14 @@ export default function App() {
     fromDen?: boolean;
   } | null>(null);
 
-  // Silent 3-minute background timer while playing in Clan Den -> pops 3-min Word & Skill Gate!
+  const [denTimerNonce, setDenTimerNonce] = useState(0);
+
+  // Silent 2-minute background timer while playing in Clan Den -> pops Word & Skill Gate!
   useEffect(() => {
     if (activeTab !== 'house' || playingSession || pendingGate) return;
-    const DEN_PLAY_LIMIT_MS = 180_000;
+    const DEN_PLAY_LIMIT_MS = 120_000;
     const id = window.setTimeout(() => {
       const nextLvl =
-        ADVENTURE_LEVELS.find((l) => !progress.completedLevels[l.id]) ||
         ADVENTURE_LEVELS[Math.floor(Math.random() * ADVENTURE_LEVELS.length)];
       setPendingGate({
         level: nextLvl,
@@ -208,7 +227,7 @@ export default function App() {
       });
     }, DEN_PLAY_LIMIT_MS);
     return () => window.clearTimeout(id);
-  }, [activeTab, playingSession, pendingGate, progress.completedLevels]);
+  }, [activeTab, playingSession, pendingGate, denTimerNonce]);
 
   useEffect(() => {
     try {
@@ -235,6 +254,7 @@ export default function App() {
 
   const navigateTab = (tab: AppTab, initialWordTab: 'skills' | 'diary' | 'mistakes' = 'skills') => {
     stopSpeech();
+    setPendingStart(null);
     setPlayingSession(null);
     setPendingGate(null);
     if (tab === 'words') {
@@ -243,21 +263,37 @@ export default function App() {
     setActiveTab(tab);
   };
 
-  const handleStartLevel = (level: AdventureLevel, isDaily = false) => {
+  const handleRequestStartLevel = (level: AdventureLevel, isDaily = false) => {
     stopSpeech();
     setPendingGate(null);
-    setPlayingSession({ level, isDaily, runNonce: Date.now() });
+    setPendingStart({ level, isDaily });
+  };
+
+  const handleConfirmDifficultyStart = (difficulty: GameDifficulty) => {
+    if (!pendingStart) return;
+    const { level, isDaily } = pendingStart;
+    setProgress((prev) => ({ ...prev, gameDifficulty: difficulty }));
+    setPendingStart(null);
+    setPlayingSession({ level, isDaily, difficulty, runNonce: Date.now() });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleGoalReached = (starsEarned: number) => {
-    if (!playingSession) return;
-    setPendingGate({
-      level: playingSession.level,
-      starsEarned,
-      isDaily: playingSession.isDaily,
-    });
-  };
+  const playingSessionRef = useRef(playingSession);
+  playingSessionRef.current = playingSession;
+  const activeRunNonce = playingSession?.runNonce ?? 0;
+
+  const handleGoalReached = useCallback(
+    (starsEarned: number) => {
+      const current = playingSessionRef.current;
+      if (!current || current.runNonce !== activeRunNonce) return;
+      setPendingGate({
+        level: current.level,
+        starsEarned,
+        isDaily: current.isDaily,
+      });
+    },
+    [activeRunNonce]
+  );
 
   const handleMarkLearned = (wordIds: string[], skillIds: string[]) => {
     if (wordIds.length === 0 && skillIds.length === 0) return;
@@ -282,15 +318,12 @@ export default function App() {
   };
 
   const handleWordMemoryResult = (wordId: string, wasFirstTryCorrect: boolean) => {
+    // When wasFirstTryCorrect is false, handleRecordMistake already recorded the miss once!
+    if (!wasFirstTryCorrect) return;
     setProgress((prev) => {
-      const updatedRec = updateWordMemoryRecord(
-        prev.wordMemory[wordId],
-        wasFirstTryCorrect
-      );
+      const updatedRec = updateWordMemoryRecord(prev.wordMemory[wordId], true);
       const nextMissedWords = { ...prev.missedWordIds };
-      if (wasFirstTryCorrect) {
-        delete nextMissedWords[wordId];
-      }
+      delete nextMissedWords[wordId];
       return {
         ...prev,
         wordMemory: {
@@ -354,13 +387,13 @@ export default function App() {
     });
   };
 
-  const handleEarnBonusCoins = (amount: number) => {
+  const handleEarnBonusCoins = useCallback((amount: number) => {
     if (amount <= 0) return;
     setProgress((prev) => ({
       ...prev,
       starCoins: prev.starCoins + amount,
     }));
-  };
+  }, []);
 
   const handleGatePassed = (
     wordIds: string[],
@@ -387,6 +420,26 @@ export default function App() {
       skillQuestionIds.forEach((id) => {
         nextAnsweredSkills[id] = true;
       });
+
+      if (pendingGate.fromDen) {
+        return {
+          ...prev,
+          masteredWords: nextMastered,
+          seenGateWordIds: nextSeen,
+          wordMemory: nextMemory,
+          answeredSkillIds: nextAnsweredSkills,
+          starCoins: prev.starCoins + level.rewardCoins + streakBonusCoins,
+          catHouse: {
+            ...prev.catHouse,
+            petHearts: prev.catHouse.petHearts + 3,
+            petCare: {
+              ...prev.catHouse.petCare,
+              bondXp: prev.catHouse.petCare.bondXp + 25,
+              lastUpdatedAt: Date.now(),
+            },
+          },
+        };
+      }
 
       if (isDaily) {
         const alreadyDoneToday = prev.dailyChallengeDate === todayKey;
@@ -488,7 +541,8 @@ export default function App() {
     const nextLvl =
       ADVENTURE_LEVELS.find((l) => l.id === pendingGate.level.id + 1) || ADVENTURE_LEVELS[0];
     setPendingGate(null);
-    setPlayingSession({ level: nextLvl, isDaily: false, runNonce: Date.now() });
+    setPlayingSession(null);
+    setPendingStart({ level: nextLvl, isDaily: false });
   };
 
   const handleGoStudioFromGate = () => {
@@ -578,10 +632,6 @@ export default function App() {
         decorPositions: { ...DEFAULT_DECOR_POSITIONS },
       },
     }));
-  };
-
-  const handleChangeDifficulty = (gameDifficulty: GameDifficulty) => {
-    setProgress((prev) => ({ ...prev, gameDifficulty }));
   };
 
   const handleToggleGuestCat = (catId: string) => {
@@ -685,28 +735,212 @@ export default function App() {
         petCare: {
           ...prev.catHouse.petCare,
           energy: Math.min(100, prev.catHouse.petCare.energy + 35),
-          bondXp: prev.catHouse.petCare.bondXp + 10,
+          bondXp: prev.catHouse.petCare.bondXp + 12,
           lastUpdatedAt: Date.now(),
         },
       },
     }));
   };
 
-  const difficultyMult =
-    progress.gameDifficulty === 'hard'
-      ? 1.24
-      : progress.gameDifficulty === 'normal'
-        ? 0.94
-        : 0.68;
+  const handleMarkGrowthStageSeen = (
+    stageId: GrowthStageId,
+    bonusCoins: number,
+    logEntry: PetLifeLogEntry
+  ) => {
+    setProgress((prev) => {
+      const existing = prev.catHouse.petCare.seenGrowthStages || [];
+      if (existing.includes(stageId)) return prev;
+      const existingLog = prev.catHouse.petCare.lifeLog || [];
+      return {
+        ...prev,
+        starCoins: prev.starCoins + bonusCoins,
+        catHouse: {
+          ...prev.catHouse,
+          petHearts: prev.catHouse.petHearts + 3,
+          petCare: {
+            ...prev.catHouse.petCare,
+            seenGrowthStages: [...existing, stageId],
+            lifeLog: [logEntry, ...existingLog].slice(0, 14),
+            lastUpdatedAt: Date.now(),
+          },
+        },
+      };
+    });
+  };
+
+  const handleResolveDenEvent = (event: DenLifeEvent, catName: string) => {
+    setProgress((prev) => {
+      const existingLog = prev.catHouse.petCare.lifeLog || [];
+      const logEntry: PetLifeLogEntry = {
+        id: `${event.kind}-${Date.now()}`,
+        emoji: event.emoji,
+        title: event.title,
+        detail: `${catName}: ${event.remedyHerb}`,
+      };
+      return {
+        ...prev,
+        starCoins: prev.starCoins + event.bonusCoins,
+        catHouse: {
+          ...prev.catHouse,
+          petHearts: prev.catHouse.petHearts + 2,
+          petCare: {
+            ...prev.catHouse.petCare,
+            happiness: Math.min(100, prev.catHouse.petCare.happiness + 18),
+            cleanliness:
+              event.kind === 'muddy'
+                ? 100
+                : Math.min(100, prev.catHouse.petCare.cleanliness + 10),
+            energy: Math.min(100, prev.catHouse.petCare.energy + 12),
+            bondXp: prev.catHouse.petCare.bondXp + event.bondXp,
+            lifeLog: [logEntry, ...existingLog].slice(0, 14),
+            lastUpdatedAt: Date.now(),
+          },
+        },
+      };
+    });
+  };
+
+  const handleOutingAction = (
+    sceneName: string,
+    action: OutingSceneAction,
+    catName: string
+  ) => {
+    setProgress((prev) => {
+      if (prev.starCoins < action.cost) return prev;
+      const existingLog = prev.catHouse.petCare.lifeLog || [];
+      const logEntry: PetLifeLogEntry = {
+        id: `outing-${action.id}-${Date.now()}`,
+        emoji: action.emoji,
+        title: `${sceneName}: ${action.label}`,
+        detail: `Jessica & ${catName} had fun together!`,
+      };
+      return {
+        ...prev,
+        starCoins: prev.starCoins - action.cost + (action.bonusCoins || 0),
+        catHouse: {
+          ...prev.catHouse,
+          petHearts: prev.catHouse.petHearts + 2,
+          petCare: {
+            ...prev.catHouse.petCare,
+            hunger: Math.min(100, prev.catHouse.petCare.hunger + (action.hungerGain || 0)),
+            happiness: Math.min(100, prev.catHouse.petCare.happiness + (action.joyGain || 12)),
+            energy: Math.min(100, prev.catHouse.petCare.energy + (action.energyGain || 0)),
+            cleanliness: Math.min(
+              100,
+              prev.catHouse.petCare.cleanliness + (action.cleanGain || 0)
+            ),
+            bondXp: prev.catHouse.petCare.bondXp + action.bondXp,
+            lifeLog: [logEntry, ...existingLog].slice(0, 14),
+            lastUpdatedAt: Date.now(),
+          },
+        },
+      };
+    });
+  };
+
+  const handleChatQuizComplete = (opts: {
+    wordId?: string;
+    skillId?: string;
+    wasFirstTry: boolean;
+    bondXp: number;
+    bonusCoins: number;
+    summaryTitle: string;
+  }) => {
+    setProgress((prev) => {
+      const nextMastered = { ...prev.masteredWords };
+      const nextSeen = { ...prev.seenGateWordIds };
+      const nextWordMemory = { ...prev.wordMemory };
+      const nextMissedWords = { ...prev.missedWordIds };
+      const nextSkills = { ...prev.answeredSkillIds };
+      const nextMissedSkills = { ...prev.missedSkillIds };
+
+      if (opts.wordId) {
+        nextMastered[opts.wordId] = true;
+        nextSeen[opts.wordId] = true;
+        if (opts.wasFirstTry) {
+          nextWordMemory[opts.wordId] = updateWordMemoryRecord(
+            prev.wordMemory[opts.wordId],
+            true
+          );
+          delete nextMissedWords[opts.wordId];
+        } else if (!nextWordMemory[opts.wordId]) {
+          nextWordMemory[opts.wordId] = updateWordMemoryRecord(undefined, false);
+        }
+      }
+      if (opts.skillId) {
+        nextSkills[opts.skillId] = true;
+        if (opts.wasFirstTry) {
+          delete nextMissedSkills[opts.skillId];
+        }
+      }
+
+      const existingLog = prev.catHouse.petCare.lifeLog || [];
+      const logEntry: PetLifeLogEntry = {
+        id: `chat-${Date.now()}`,
+        emoji: '💬',
+        title: opts.summaryTitle,
+        detail: `Earned +${opts.bondXp} Growth XP & +${opts.bonusCoins} Coins`,
+      };
+
+      return {
+        ...prev,
+        masteredWords: nextMastered,
+        seenGateWordIds: nextSeen,
+        wordMemory: nextWordMemory,
+        missedWordIds: nextMissedWords,
+        answeredSkillIds: nextSkills,
+        missedSkillIds: nextMissedSkills,
+        starCoins: prev.starCoins + opts.bonusCoins,
+        catHouse: {
+          ...prev.catHouse,
+          petHearts: prev.catHouse.petHearts + 2,
+          petCare: {
+            ...prev.catHouse.petCare,
+            happiness: Math.min(100, prev.catHouse.petCare.happiness + 14),
+            bondXp: prev.catHouse.petCare.bondXp + opts.bondXp,
+            lifeLog: [logEntry, ...existingLog].slice(0, 14),
+            lastUpdatedAt: Date.now(),
+          },
+        },
+      };
+    });
+    // Reset the silent 2-minute Den timer since Jessica just practiced reading in chat!
+    setDenTimerNonce((n) => n + 1);
+  };
 
   const playingLevel = useMemo(() => {
     if (!playingSession?.level) return null;
     const base = playingSession.level;
+    const diff = playingSession.difficulty;
+    const speedMult = diff === 'hard' ? 1.24 : diff === 'normal' ? 0.94 : 0.68;
+
+    let targetCount = base.targetCount;
+    let secondaryTarget = base.secondaryTarget;
+
+    if (base.gameType === 'memory') {
+      // 2048 target must stay a power of 2
+      targetCount = diff === 'hard' ? 256 : diff === 'normal' ? 128 : 64;
+    } else if (base.gameType === 'match') {
+      const m = diff === 'hard' ? 1.3 : diff === 'normal' ? 1.0 : 0.78;
+      targetCount = Math.max(6, Math.round(base.targetCount * m));
+      if (typeof secondaryTarget === 'number') {
+        secondaryTarget = Math.max(6, Math.round(secondaryTarget * m));
+      }
+    } else if (base.gameType === 'clinic') {
+      targetCount = diff === 'hard' ? 260 : diff === 'normal' ? 200 : 150;
+    } else if (base.gameType === 'duel') {
+      targetCount = diff === 'hard' ? 24 : diff === 'normal' ? 18 : 14;
+    } else if (base.gameType === 'bubble') {
+      targetCount = diff === 'hard' ? 7 : diff === 'normal' ? 5 : 4;
+    }
+
     return {
       ...base,
-      speedScale: Math.round(base.speedScale * difficultyMult * 100) / 100,
+      targetCount,
+      secondaryTarget,
+      speedScale: Math.round(base.speedScale * speedMult * 100) / 100,
     };
-  }, [playingSession?.level, difficultyMult]);
+  }, [playingSession]);
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-[#faf6f0] text-[#292130]">
@@ -918,9 +1152,8 @@ export default function App() {
           <AdventureMapView
             progress={progress}
             activeCat={activeCat}
-            onStartLevel={(lvl) => handleStartLevel(lvl, false)}
-            onStartDailyChallenge={(lvl) => handleStartLevel(lvl, true)}
-            onChangeDifficulty={handleChangeDifficulty}
+            onStartLevel={(lvl) => handleRequestStartLevel(lvl, false)}
+            onStartDailyChallenge={(lvl) => handleRequestStartLevel(lvl, true)}
             onOpenMistakeDen={() => navigateTab('words', 'mistakes')}
             onOpenHouse={() => navigateTab('house')}
             onOpenStudio={() => navigateTab('studio')}
@@ -941,6 +1174,11 @@ export default function App() {
             onPlayWithPet={handlePlayWithPet}
             onBrushPet={handleBrushPet}
             onNapPet={handleNapPet}
+            onMarkGrowthStageSeen={handleMarkGrowthStageSeen}
+            onResolveDenEvent={handleResolveDenEvent}
+            onOutingAction={handleOutingAction}
+            onChatQuizComplete={handleChatQuizComplete}
+            onRecordMistake={handleRecordMistake}
             onEarnBonusCoins={handleEarnBonusCoins}
             onOpenStudio={() => navigateTab('studio')}
           />
@@ -949,7 +1187,14 @@ export default function App() {
             progress={progress}
             activeCat={activeCat}
             onSelectCat={(catId) =>
-              setProgress((prev) => ({ ...prev, selectedCatId: catId }))
+              setProgress((prev) => ({
+                ...prev,
+                selectedCatId: catId,
+                catHouse: {
+                  ...prev.catHouse,
+                  guestCatIds: prev.catHouse.guestCatIds.filter((id) => id !== catId),
+                },
+              }))
             }
             onEquipAccessory={(slot, id) =>
               setProgress((prev) => ({
@@ -994,12 +1239,24 @@ export default function App() {
         )}
       </main>
 
+      {/* Pre-Game Difficulty Selection Dialog (Easy / Normal / Hard) */}
+      {pendingStart && (
+        <DifficultyPickerModal
+          level={pendingStart.level}
+          isDaily={pendingStart.isDaily}
+          currentDifficulty={progress.gameDifficulty || 'easy'}
+          onSelectDifficulty={handleConfirmDifficultyStart}
+          onCancel={() => setPendingStart(null)}
+        />
+      )}
+
       {/* Mandatory StarClan Word Gate Modal between Games — Powered by Forgetting Curve */}
       {pendingGate && (
         <WordGateModal
           level={pendingGate.level}
           starsEarned={pendingGate.starsEarned}
           isDailyChallenge={pendingGate.isDaily}
+          isFromDen={Boolean(pendingGate.fromDen)}
           realmChestAwarded={Boolean(pendingGate.realmChestAwarded)}
           cat={activeCat}
           equipped={progress.equippedAccessories}

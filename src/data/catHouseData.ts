@@ -1,11 +1,258 @@
 import catHouseBlossomImg from '../assets/images/cat_house_blossom_den_1796532020659.jpg';
 import catHouseOakImg from '../assets/images/cat_house_oak_den_1796532017521.jpg';
 import catHouseStarclanImg from '../assets/images/cat_house_starclan_den_1796532020055.jpg';
+import denBedCanopyImg from '../assets/images/den_bed_canopy_1796537010873.jpg';
+import denBedCloudImg from '../assets/images/den_bed_cloud_1796537010439.jpg';
 import denBowlToysImg from '../assets/images/den_bowl_toys_1796535603151.jpg';
 import denGardenCatmintImg from '../assets/images/den_garden_catmint_1796535603090.jpg';
 import denHerbLanternImg from '../assets/images/den_herb_lantern_1796535604032.jpg';
+import denLightsChandelierImg from '../assets/images/den_lights_chandelier_1796537016796.jpg';
 import denNestCozyImg from '../assets/images/den_nest_cozy_1796535600095.jpg';
+import denPlantMoonpoolImg from '../assets/images/den_plant_moonpool_1796537013836.jpg';
+import denTowerMoonImg from '../assets/images/den_tower_moon_1796537011067.jpg';
 import denTowerOakImg from '../assets/images/den_tower_oak_1796535601486.jpg';
+import denToyMusicboxImg from '../assets/images/den_toy_musicbox_1796537016096.jpg';
+import ownerJessicaImg from '../assets/images/owner_jessica_1796537477126.jpg';
+import pixarKittenBabyImg from '../assets/images/pixar_kitten_baby_1796537475738.jpg';
+import sceneGroomingSpaImg from '../assets/images/scene_grooming_spa_1796537483245.jpg';
+import sceneParkPicnicImg from '../assets/images/scene_park_picnic_1796537480121.jpg';
+import scenePetHospitalImg from '../assets/images/scene_pet_hospital_1796537479818.jpg';
+import scenePetShopImg from '../assets/images/scene_pet_shop_1796537479887.jpg';
+
+export const OWNER_JESSICA_IMG = ownerJessicaImg;
+export const BABY_KITTEN_IMG = pixarKittenBabyImg;
+
+export type DenSceneId = 'den' | 'hospital' | 'shop' | 'park' | 'spa';
+
+export interface OutingSceneAction {
+  id: string;
+  emoji: string;
+  label: string;
+  cost: number;
+  hungerGain?: number;
+  joyGain?: number;
+  energyGain?: number;
+  cleanGain?: number;
+  bondXp: number;
+  bonusCoins?: number;
+  healsIllness?: boolean;
+  healsMuddy?: boolean;
+  effect: 'heal' | 'eat' | 'play' | 'brush' | 'nap' | 'bubbles' | 'dance';
+  jessicaLine: string;
+  catReply: string;
+}
+
+export interface DenOutingScene {
+  id: Exclude<DenSceneId, 'den'>;
+  name: string;
+  shortName: string;
+  emoji: string;
+  subtitle: string;
+  image: string;
+  jessicaGreeting: string;
+  catSpot: { x: number; y: number };
+  actions: OutingSceneAction[];
+}
+
+export const DEN_OUTING_SCENES: DenOutingScene[] = [
+  {
+    id: 'hospital',
+    name: 'Whisker Pet Hospital',
+    shortName: 'Pet Hospital',
+    emoji: '🏥',
+    subtitle: 'Visit the friendly vet with Jessica for checkups & soothing herb medicine.',
+    image: scenePetHospitalImg,
+    jessicaGreeting: 'Don’t worry, little kitty! Jessica is right here for your gentle checkup!',
+    catSpot: { x: 0.50, y: 0.78 },
+    actions: [
+      {
+        id: 'vet_stethoscope',
+        emoji: '🩺',
+        label: 'Heartbeat Checkup',
+        cost: 0,
+        joyGain: 14,
+        bondXp: 14,
+        bonusCoins: 4,
+        effect: 'heal',
+        jessicaLine: 'Thump-thump! The doctor says your heart is super strong!',
+        catReply: 'Purrrr! That stethoscope tickles my fur!',
+      },
+      {
+        id: 'vet_medicine',
+        emoji: '🌿',
+        label: 'Healing Herb Drops',
+        cost: 0,
+        joyGain: 20,
+        energyGain: 15,
+        bondXp: 22,
+        bonusCoins: 6,
+        healsIllness: true,
+        effect: 'heal',
+        jessicaLine: 'Here’s sweet catmint & honey medicine — all better in seconds!',
+        catReply: 'Mrrrow! I feel 100% healthy and bouncy again!',
+      },
+      {
+        id: 'vet_sticker',
+        emoji: '🏅',
+        label: 'Brave Cat Sticker',
+        cost: 0,
+        joyGain: 18,
+        bondXp: 12,
+        bonusCoins: 5,
+        effect: 'dance',
+        jessicaLine: 'You were the bravest cat at the hospital! Here’s a gold paw sticker!',
+        catReply: 'Yay! Thank you, Jessica! Let’s celebrate!',
+      },
+    ],
+  },
+  {
+    id: 'shop',
+    name: 'Paws & Purrs Pet Shop',
+    shortName: 'Pet Shop',
+    emoji: '🛍️',
+    subtitle: 'Go shopping with Jessica for delicious salmon tins, berry milk & fun toys!',
+    image: scenePetShopImg,
+    jessicaGreeting: 'Ooh, look at all the yummy cat food and toys! Pick your favorite!',
+    catSpot: { x: 0.52, y: 0.84 },
+    actions: [
+      {
+        id: 'shop_salmon',
+        emoji: '🥫',
+        label: 'Taste Salmon Feast',
+        cost: 0,
+        hungerGain: 34,
+        joyGain: 16,
+        bondXp: 14,
+        effect: 'eat',
+        jessicaLine: 'Jessica picked out a fresh golden salmon tin just for you!',
+        catReply: 'Nom nom! Best cat food store in the whole town!',
+      },
+      {
+        id: 'shop_milk',
+        emoji: '🥛',
+        label: 'Buy Berry Milk (8c)',
+        cost: 8,
+        hungerGain: 45,
+        joyGain: 28,
+        bondXp: 26,
+        effect: 'eat',
+        jessicaLine: 'A special bottle of sweet Berry Cream Milk for my best friend!',
+        catReply: 'Purrrr! Pink milk whiskers — thank you, Jessica!',
+      },
+      {
+        id: 'shop_toys',
+        emoji: '🪶',
+        label: 'Try Toy Basket',
+        cost: 0,
+        joyGain: 24,
+        bondXp: 14,
+        bonusCoins: 3,
+        effect: 'play',
+        jessicaLine: 'Catch the feather wand! Look at all the colorful yarn balls!',
+        catReply: 'Wheee! Can we take this yarn basket home, Jessica?',
+      },
+    ],
+  },
+  {
+    id: 'park',
+    name: 'Blossom Park Picnic',
+    shortName: 'Blossom Park',
+    emoji: '🌸',
+    subtitle: 'Stroll beneath pink sakura trees, chase butterflies & share a picnic with Jessica!',
+    image: sceneParkPicnicImg,
+    jessicaGreeting: 'What a sunny day! Let’s share snacks and chase butterflies together!',
+    catSpot: { x: 0.56, y: 0.82 },
+    actions: [
+      {
+        id: 'park_butterflies',
+        emoji: '🦋',
+        label: 'Chase Butterflies',
+        cost: 0,
+        joyGain: 26,
+        bondXp: 16,
+        bonusCoins: 4,
+        effect: 'play',
+        jessicaLine: 'Look! Golden butterflies are dancing over the daisy meadow!',
+        catReply: 'Boing! I almost caught one with my fluffy paws!',
+      },
+      {
+        id: 'park_picnic',
+        emoji: '🧺',
+        label: 'Picnic Basket Snack',
+        cost: 0,
+        hungerGain: 30,
+        joyGain: 18,
+        bondXp: 15,
+        effect: 'eat',
+        jessicaLine: 'Jessica packed warm honey biscuits and fresh fish treats in the basket!',
+        catReply: 'Yummy! Picnics with Jessica are my favorite thing ever!',
+      },
+      {
+        id: 'park_nap',
+        emoji: '🌼',
+        label: 'Sunbeam Grass Nap',
+        cost: 0,
+        energyGain: 38,
+        joyGain: 14,
+        bondXp: 14,
+        effect: 'nap',
+        jessicaLine: 'Pink sakura petals are floating down like soft snow... sweet dreams!',
+        catReply: 'Zzz... warm sunshine and cherry blossoms...',
+      },
+    ],
+  },
+  {
+    id: 'spa',
+    name: 'Fluffy Bubble Spa',
+    shortName: 'Bubble Spa',
+    emoji: '🛁',
+    subtitle: 'Enjoy a warm lavender bubble soak, golden brushing & rubber-ducky splashes!',
+    image: sceneGroomingSpaImg,
+    jessicaGreeting: 'Bubble bath time! Don’t worry, the water is nice and warm!',
+    catSpot: { x: 0.50, y: 0.84 },
+    actions: [
+      {
+        id: 'spa_bubbles',
+        emoji: '🫧',
+        label: 'Warm Bubble Bath',
+        cost: 0,
+        cleanGain: 45,
+        joyGain: 18,
+        bondXp: 18,
+        bonusCoins: 4,
+        healsMuddy: true,
+        effect: 'bubbles',
+        jessicaLine: 'Pop the rainbow soap bubbles with the little yellow ducky!',
+        catReply: 'Splash! Okay, warm bubbles are actually super fun!',
+      },
+      {
+        id: 'spa_brush',
+        emoji: '🪮',
+        label: 'Fluffy Towel & Brush',
+        cost: 0,
+        cleanGain: 30,
+        joyGain: 22,
+        bondXp: 15,
+        effect: 'brush',
+        jessicaLine: 'Now a warm pink towel wrap and gentle golden brushing!',
+        catReply: 'Purrrrr... I’m as soft and round as a marshmallow cloud!',
+      },
+      {
+        id: 'spa_mist',
+        emoji: '💐',
+        label: 'Lavender Mist & Bow',
+        cost: 0,
+        cleanGain: 25,
+        joyGain: 20,
+        bondXp: 14,
+        bonusCoins: 3,
+        effect: 'dance',
+        jessicaLine: 'Ta-da! You smell like fresh lavender and look like a superstar!',
+        catReply: 'Sparkle! Ready for a photo with Jessica!',
+      },
+    ],
+  },
+];
 
 export type CatHouseSlot = 'bed' | 'tower' | 'rug' | 'lights' | 'toy' | 'plant';
 
@@ -14,16 +261,42 @@ export interface DecorPosition {
   y: number; // normalized 0..1 across Den canvas height
 }
 
-export const DEN_PROP_IMAGES = {
-  bed: denNestCozyImg,
-  tower: denTowerOakImg,
-  plant: denGardenCatmintImg,
-  toy: denBowlToysImg,
-  lights: denHerbLanternImg,
-} as const;
+/**
+ * Every single non-rug Den Decor item has its own 100% unique Pixar 3D illustration —
+ * zero repeated silhouettes or color-tinted clones!
+ */
+export const DEN_ITEM_IMAGES: Record<string, string> = {
+  moss_nest: denNestCozyImg,
+  rose_canopy_bed: denBedCanopyImg,
+  starclan_hammock: denBedCloudImg,
+  birch_scratcher: denTowerOakImg,
+  moonbeam_perch: denTowerMoonImg,
+  herb_shelf: denHerbLanternImg,
+  starlight_chandelier: denLightsChandelierImg,
+  milk_fish_bowl: denBowlToysImg,
+  butterfly_music_box: denToyMusicboxImg,
+  catmint_pot: denGardenCatmintImg,
+  moonpool_fountain: denPlantMoonpoolImg,
+};
+
+/**
+ * Smoothly migrates any legacy duplicate decor IDs from earlier localStorage saves
+ * into our distinct unique items so players never lose a purchased piece.
+ */
+export const LEGACY_DECOR_ID_MAP: Record<string, string> = {
+  marigold_cushion: 'rose_canopy_bed',
+  blossom_tower: 'moonbeam_perch',
+  firefly_garland: 'starlight_chandelier',
+  yarn_feather_toy: 'butterfly_music_box',
+};
+
+export function normalizeDecorId(id: string | null | undefined): string | null {
+  if (!id) return null;
+  return LEGACY_DECOR_ID_MAP[id] || id;
+}
 
 export const DEFAULT_DECOR_POSITIONS: Record<CatHouseSlot, DecorPosition> = {
-  lights: { x: 0.24, y: 0.27 },
+  lights: { x: 0.24, y: 0.25 },
   tower: { x: 0.16, y: 0.78 },
   rug: { x: 0.52, y: 0.83 },
   bed: { x: 0.30, y: 0.84 },
@@ -46,7 +319,6 @@ export interface CatHouseDecorItem {
   slot: CatHouseSlot;
   cost: number;
   description: string;
-  previewFilter?: string;
 }
 
 export interface CatHouseState {
@@ -97,144 +369,312 @@ export const CAT_HOUSE_THEMES: CatHouseTheme[] = [
 ];
 
 export const CAT_HOUSE_ITEMS: CatHouseDecorItem[] = [
-  // Cozy Beds / Nests
+  // Cozy Beds & Nests (3 completely distinct 3D beds)
   {
     id: 'moss_nest',
     name: 'Mossy Feather Nest',
     slot: 'bed',
     cost: 0,
-    description: 'Soft forest moss lined with warm wren feathers.',
-  },
-  {
-    id: 'marigold_cushion',
-    name: 'Marigold Plush Cushion',
-    slot: 'bed',
-    cost: 30,
-    description: 'Golden-petal velvet pillow that smells like sunshine.',
+    description: 'Soft forest moss woven with warm golden oak leaves and feathers.',
   },
   {
     id: 'rose_canopy_bed',
     name: 'Rose Blossom Canopy Bed',
     slot: 'bed',
-    cost: 55,
-    description: 'Dreamy pink petal canopy bed fit for a Clan leader.',
+    cost: 45,
+    description: 'Carved wooden rose-arch bed with fairy lights and a plush heart pillow.',
   },
   {
     id: 'starclan_hammock',
-    name: 'StarClan Cloud Bed',
+    name: 'StarClan Cloud Cradle',
     slot: 'bed',
-    cost: 85,
-    description: 'Fluffy silver-starlit cloud cushion blessed by StarClan.',
+    cost: 75,
+    description: 'Dreamy tufted cloud bed hung with glowing golden moons and silver stars.',
   },
 
-  // Cat Trees & Perches
+  // Cat Towers & Perches (2 completely distinct 3D towers)
   {
     id: 'birch_scratcher',
-    name: 'Birch Scratching Post',
+    name: 'Oak Lookout Cat Tower',
     slot: 'tower',
     cost: 35,
-    description: 'Smooth birch post wrapped in twine with a dangling leaf toy.',
-  },
-  {
-    id: 'blossom_tower',
-    name: 'Flower Vine Cat Tower',
-    slot: 'tower',
-    cost: 60,
-    description: 'Two-story blooming sakura tower with a sunny lookout perch.',
+    description: 'Woodland oak climbing tree with woven rope posts and a cozy hideout.',
   },
   {
     id: 'moonbeam_perch',
-    name: 'Moonbeam Treehouse Perch',
+    name: 'Moonbeam Crescent Perch',
     slot: 'tower',
-    cost: 90,
-    description: 'Crescent-moon velvet tower sparkling with silver stars.',
+    cost: 80,
+    description: 'Lavender velvet crescent-moon tower with silver-birch trunks and dangling stars.',
   },
 
-  // Floor Rugs
+  // Floor Rugs (3 completely distinct painterly rugs)
   {
     id: 'daisy_rug',
     name: 'Woven Daisy Rug',
     slot: 'rug',
     cost: 25,
-    description: 'Sunny cream rug stitched with white daisies around the edge.',
+    description: 'Sunny cream braided rug stitched with meadow daisies all around.',
   },
   {
     id: 'heart_petal_rug',
     name: 'Rose Heart Rug',
     slot: 'rug',
     cost: 45,
-    description: 'Plush rose-pink heart rug soft enough for afternoon naps.',
+    description: 'Plush rose-pink heart-patterned rug soft enough for biscuit kneading.',
   },
   {
     id: 'silverpelt_rug',
     name: 'Silverpelt Star Rug',
     slot: 'rug',
-    cost: 70,
-    description: 'Deep twilight velvet rug embroidered with golden constellations.',
+    cost: 65,
+    description: 'Deep twilight velvet rug embroidered with golden StarClan constellations.',
   },
 
-  // Wall & Ceiling Lights
-  {
-    id: 'firefly_garland',
-    name: 'Firefly Fairy Garland',
-    slot: 'lights',
-    cost: 30,
-    description: 'Warm glowing fairy lights woven along forest ivy.',
-  },
+  // Wall & Ceiling Lights (2 completely distinct 3D wall/hanging fixtures)
   {
     id: 'herb_shelf',
     name: 'Spottedleaf’s Herb Shelf',
     slot: 'lights',
-    cost: 50,
-    description: 'Carved wooden wall shelf with lavender, marigold, and honey jars.',
+    cost: 40,
+    description: 'Carved wooden wall shelf with dried herbs, honey jars, and a firefly lantern.',
   },
   {
     id: 'starlight_chandelier',
     name: 'Starlight Crystal Chandelier',
     slot: 'lights',
-    cost: 80,
-    description: 'Shimmering golden moon-and-star lantern hanging from above.',
+    cost: 70,
+    description: 'Hanging crescent-moon vine chandelier sparkling with crystal stars.',
   },
 
-  // Toys & Treats
-  {
-    id: 'yarn_feather_toy',
-    name: 'Yarn Ball & Feather Wand',
-    slot: 'toy',
-    cost: 20,
-    description: 'Bouncy berry yarn ball paired with a shimmering feather wand.',
-  },
+  // Toys & Treats (2 completely distinct 3D interactive toys)
   {
     id: 'milk_fish_bowl',
-    name: 'Sweet Milk & Trout Bowl',
+    name: 'Sweet Milk & Yarn Basket',
     slot: 'toy',
-    cost: 35,
-    description: 'Painted ceramic bowls filled with warm milk and RiverClan treats.',
+    cost: 0,
+    description: 'Painted milk and trout bowls paired with a bouncy basket of yarn.',
   },
   {
     id: 'butterfly_music_box',
     name: 'Butterfly Music Box',
     slot: 'toy',
-    cost: 65,
-    description: 'Enchanted wind-up box with spinning golden butterflies.',
+    cost: 55,
+    description: 'Jeweled wind-up cat-paw music box with fluttering golden butterflies.',
   },
 
-  // Garden Corner
+  // Garden Corner (2 completely distinct 3D nature pieces)
   {
     id: 'catmint_pot',
     name: 'Potted Catmint & Marigolds',
     slot: 'plant',
     cost: 25,
-    description: 'Fresh fragrant catmint and bright marigolds in a painted pot.',
+    description: 'Fresh fragrant catmint and sunny marigolds in a woodland pot.',
   },
   {
     id: 'moonpool_fountain',
     name: 'Mini Moonpool Fountain',
     slot: 'plant',
     cost: 75,
-    description: 'Glowing crystal rock fountain rippling with silvery StarClan water.',
+    description: 'Tiered mossy rock waterfall cascading with glowing sky-blue StarClan water.',
   },
 ];
+
+export type GrowthStageId = 'kit' | 'apprentice' | 'young_warrior' | 'adult';
+
+export interface GrowthStageInfo {
+  id: GrowthStageId;
+  title: string;
+  minXp: number;
+  nextXp: number | null;
+  catScale: number;
+  rewardCoins: number;
+  storyTitle: string;
+  storyText: string;
+  milestoneNote: string;
+}
+
+export const GROWTH_STAGES: GrowthStageInfo[] = [
+  {
+    id: 'kit',
+    title: 'Tiny Baby Kit',
+    minXp: 0,
+    nextXp: 60,
+    catScale: 0.72,
+    rewardCoins: 10,
+    storyTitle: 'Jessica Meets Her Tiny Baby Kit!',
+    storyText:
+      'Jessica gently tucked a tiny, round-eyed baby kitten into a warm mossy nest! Feed, play, and visit the Pet Shop, Blossom Park, and Pet Hospital with Jessica to help your little kitten grow up strong.',
+    milestoneNote: 'Adorable baby kitten — tiny paws and huge sparkling eyes!',
+  },
+  {
+    id: 'apprentice',
+    title: 'Playful Apprentice',
+    minXp: 60,
+    nextXp: 160,
+    catScale: 0.80,
+    rewardCoins: 15,
+    storyTitle: 'Growing Up: Playful Apprentice!',
+    storyText:
+      'Jessica claps with joy — your tiny baby kitten has sprouted into a sleek, bouncy Apprentice cat! Taller ears and faster paws mean even bigger leaps at the park and den!',
+    milestoneNote: 'Outgrew baby fluff — now a lively young cat!',
+  },
+  {
+    id: 'young_warrior',
+    title: 'Young Warrior',
+    minXp: 160,
+    nextXp: 300,
+    catScale: 0.90,
+    rewardCoins: 20,
+    storyTitle: 'Rising Young Warrior!',
+    storyText:
+      'Jessica beams with pride as her fluffy friend becomes a brave Young Warrior! Together you two love shopping for gourmet salmon, playing bubbles at the spa, and welcoming Clanmates home.',
+    milestoneNote: 'Glossy fur, confident stride, and a shining heart!',
+  },
+  {
+    id: 'adult',
+    title: 'Adult Warrior',
+    minXp: 300,
+    nextXp: null,
+    catScale: 1.0,
+    rewardCoins: 35,
+    storyTitle: 'Jessica’s Full-Grown Adult Cat!',
+    storyText:
+      'Jessica gives her majestic, full-grown Adult Warrior Cat the biggest hug! From a tiny baby kitten to a strong, healthy adult cat, they will stay happy and safe beside Jessica forever.',
+    milestoneNote: 'Fully grown Adult Cat — forever healthy & loved by Jessica!',
+  },
+];
+
+export function getGrowthStage(bondXp: number): {
+  current: GrowthStageInfo;
+  next: GrowthStageInfo | null;
+  pct: number;
+  stageIndex: number;
+} {
+  let idx = 0;
+  for (let i = GROWTH_STAGES.length - 1; i >= 0; i--) {
+    if (bondXp >= GROWTH_STAGES[i].minXp) {
+      idx = i;
+      break;
+    }
+  }
+  const current = GROWTH_STAGES[idx];
+  const next = idx < GROWTH_STAGES.length - 1 ? GROWTH_STAGES[idx + 1] : null;
+  const pct = next
+    ? Math.min(100, Math.round(((bondXp - current.minXp) / (next.minXp - current.minXp)) * 100))
+    : 100;
+  return { current, next, pct, stageIndex: idx };
+}
+
+export type DenEventKind = 'cold' | 'thorn' | 'tummy' | 'muddy' | 'gift' | 'butterfly';
+
+export interface DenLifeEvent {
+  kind: DenEventKind;
+  isIllness: boolean;
+  emoji: string;
+  title: string;
+  shortBanner: string;
+  story: string;
+  remedyLabel: string;
+  remedyHerb: string;
+  healedLine: string;
+  bondXp: number;
+  bonusCoins: number;
+}
+
+export const DEN_LIFE_EVENTS: DenLifeEvent[] = [
+  {
+    kind: 'cold',
+    isIllness: true,
+    emoji: '🤧',
+    title: 'Leaf-bare Sniffles!',
+    shortBanner: 'Achoo! Caught a tiny cold — give Catmint Tea!',
+    story:
+      'A chilly forest breeze drifted through the hollow, and your cat caught a mild case of the sniffles! A warm cup of Medicine Cat Catmint Tea will clear it right up.',
+    remedyLabel: 'Give Catmint Tea',
+    remedyHerb: 'Warm Catmint Herb Tea',
+    healedLine: 'Ahhh, warm catmint! My nose feels all better already!',
+    bondXp: 22,
+    bonusCoins: 6,
+  },
+  {
+    kind: 'thorn',
+    isIllness: true,
+    emoji: '🩹',
+    title: 'Bramble Thorn in Paw!',
+    shortBanner: 'Ouch! Tiny thorn in paw — apply Marigold Balm!',
+    story:
+      'While pouncing through the woodland ferns, a tiny bramble thorn poked a soft paw pad. Gently remove it and dab soothing golden Marigold Poultice!',
+    remedyLabel: 'Apply Marigold Balm',
+    remedyHerb: 'Golden Marigold Poultice',
+    healedLine: 'Purrrr! My paw feels completely healed — thank you!',
+    bondXp: 22,
+    bonusCoins: 6,
+  },
+  {
+    kind: 'tummy',
+    isIllness: true,
+    emoji: '🍵',
+    title: 'Grumbly Berry Tummy!',
+    shortBanner: 'Tummy ache — sip Honey & Chamomile!',
+    story:
+      'Too many sweet forest berries gave your little cat a grumbly tummy! A gentle sip of Honey & Chamomile tea from Spottedleaf’s herb shelf will soothe it fast.',
+    remedyLabel: 'Serve Honey Chamomile',
+    remedyHerb: 'Honey & Chamomile Elixir',
+    healedLine: 'Mmm, sweet honey! My tummy is cozy and happy again!',
+    bondXp: 22,
+    bonusCoins: 6,
+  },
+  {
+    kind: 'muddy',
+    isIllness: true,
+    emoji: '🫧',
+    title: 'Muddy Puddle Paws!',
+    shortBanner: 'Splashed in mud — time for a warm Bubble Bath!',
+    story:
+      'Rain puddles outside the den were way too fun to resist! Now fluffy paws are speckled with woodland mud — time for a gentle warm bubble brush!',
+    remedyLabel: 'Give Warm Bubble Bath',
+    remedyHerb: 'Lavender Soap & Soft Brush',
+    healedLine: 'Sparkly clean! My fur smells like fresh lavender!',
+    bondXp: 18,
+    bonusCoins: 5,
+  },
+  {
+    kind: 'gift',
+    isIllness: false,
+    emoji: '🎁',
+    title: 'StarClan Moss Parcel!',
+    shortBanner: 'A Clanmate left a surprise Moss Gift in your Den!',
+    story:
+      'A friendly ThunderClan patrol left a ribbon-tied moss parcel right by the den entrance! Inside are shiny Star Coins and sweet woodland treats.',
+    remedyLabel: 'Open Surprise Parcel',
+    remedyHerb: 'Clanmate Gift',
+    healedLine: 'Whoa! Look at all these shiny Star Coins from our Clan!',
+    bondXp: 16,
+    bonusCoins: 10,
+  },
+  {
+    kind: 'butterfly',
+    isIllness: false,
+    emoji: '🦋',
+    title: 'Shimmering Luna Moth Visit!',
+    shortBanner: 'A rare glowing Luna Moth flew into the Den!',
+    story:
+      'A glowing pale-green Luna Moth fluttered through the sunlit window and danced right above your cat’s nose! Making a wish together brings StarClan luck.',
+    remedyLabel: 'Play & Make a Wish',
+    remedyHerb: 'StarClan Wish',
+    healedLine: 'Wheee! That glowing butterfly tickled my whiskers!',
+    bondXp: 18,
+    bonusCoins: 8,
+  },
+];
+
+export interface PetLifeLogEntry {
+  id: string;
+  emoji: string;
+  title: string;
+  detail: string;
+}
 
 export interface PetCareState {
   hunger: number; // 0..100 (Fullness)
@@ -243,6 +683,8 @@ export interface PetCareState {
   cleanliness: number; // 0..100 (Glossy Fur)
   bondXp: number;
   lastUpdatedAt: number;
+  seenGrowthStages?: GrowthStageId[];
+  lifeLog?: PetLifeLogEntry[];
 }
 
 export interface PetFoodItem {
@@ -264,7 +706,7 @@ export const PET_FOODS: PetFoodItem[] = [
     cost: 0,
     hungerGain: 22,
     joyGain: 8,
-    bondXp: 8,
+    bondXp: 10,
     bowlColor: '#d97706',
   },
   {
@@ -274,7 +716,7 @@ export const PET_FOODS: PetFoodItem[] = [
     cost: 8,
     hungerGain: 42,
     joyGain: 18,
-    bondXp: 16,
+    bondXp: 18,
     bowlColor: '#38bdf8',
   },
   {
@@ -284,7 +726,7 @@ export const PET_FOODS: PetFoodItem[] = [
     cost: 12,
     hungerGain: 34,
     joyGain: 28,
-    bondXp: 20,
+    bondXp: 24,
     bowlColor: '#f472b6',
   },
   {
@@ -294,7 +736,7 @@ export const PET_FOODS: PetFoodItem[] = [
     cost: 20,
     hungerGain: 100,
     joyGain: 40,
-    bondXp: 35,
+    bondXp: 38,
     bowlColor: '#fbbf24',
   },
 ];
@@ -306,6 +748,8 @@ export const DEFAULT_PET_CARE: PetCareState = {
   cleanliness: 88,
   bondXp: 0,
   lastUpdatedAt: Date.now(),
+  seenGrowthStages: [],
+  lifeLog: [],
 };
 
 export function getPetBondInfo(bondXp: number): { level: number; title: string; pct: number } {
@@ -358,7 +802,7 @@ export const DEFAULT_CAT_HOUSE: CatHouseState = {
 export const CAT_HOUSE_PURR_LINES: string[] = [
   'Purr... this den is the coziest place in all the Clans!',
   'Thank you for taking such good care of me!',
-  'Mrrrow! Toss the yarn ball again!',
+  'Mrrrow! Wave the feather wand again!',
   'This smells like fresh catmint and sunshine!',
   'StarClan smiles on our warm little home!',
   'Purr-fect! I love hanging out with my Clanmates here!',

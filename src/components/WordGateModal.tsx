@@ -38,6 +38,7 @@ interface WordGateModalProps {
   level: AdventureLevel;
   starsEarned: number;
   isDailyChallenge?: boolean;
+  isFromDen?: boolean;
   realmChestAwarded?: boolean;
   cat: WarriorCat;
   equipped: AdventureProgress['equippedAccessories'];
@@ -101,6 +102,7 @@ export function WordGateModal({
   level,
   starsEarned,
   isDailyChallenge = false,
+  isFromDen = false,
   realmChestAwarded = false,
   cat,
   equipped,
@@ -221,11 +223,11 @@ export function WordGateModal({
     studyIdx >= words.length ? skills[studyIdx - words.length] || skills[0] : null;
 
   const unlockedAccessory =
-    !isDailyChallenge && level.rewardAccessoryId
+    !isDailyChallenge && !isFromDen && level.rewardAccessoryId
       ? ACCESSORIES.find((a) => a.id === level.rewardAccessoryId)
       : null;
   const unlockedKit =
-    !isDailyChallenge && level.rewardKitId
+    !isDailyChallenge && !isFromDen && level.rewardKitId
       ? COMPANION_KITS.find((k) => k.id === level.rewardKitId)
       : null;
 
@@ -366,7 +368,7 @@ export function WordGateModal({
   };
 
   const handleRevealNextLetter = () => {
-    if (currentQuiz.kind !== 'spell') return;
+    if (feedback.kind === 'right' || currentQuiz.kind !== 'spell') return;
     setShowSpellTip(true);
     const currentStr = placedTileIds
       .map((id) => availableTiles.find((t) => t.id === id)?.ch ?? '')
@@ -468,9 +470,11 @@ export function WordGateModal({
               <DressedCatPortrait cat={cat} equipped={equipped} className="h-14 w-14" />
               <div>
                 <div className="text-xs font-semibold text-[#6d4c9c]">
-                  {isDailyChallenge
-                    ? 'Daily StarClan Challenge (2× Coins) · Word & Skill Gate'
-                    : `Level ${level.id} · StarClan Word & Skill Gate`}
+                  {isFromDen
+                    ? 'Clan Den Study Break · StarClan Word & Skill Gate'
+                    : isDailyChallenge
+                      ? 'Daily StarClan Challenge (2× Coins) · Word & Skill Gate'
+                      : `Level ${level.id} · StarClan Word & Skill Gate`}
                 </div>
                 <h2 className="font-display text-xl font-bold text-[#292130]">
                   {stage === 'memorize'
@@ -479,9 +483,11 @@ export function WordGateModal({
                       : 'Word Power Rule'
                     : stage === 'quiz'
                       ? 'Pass the 9-Question Gate Trial'
-                      : isDailyChallenge
-                        ? 'Daily Challenge Complete!'
-                        : 'StarClan Gate Unlocked!'}
+                      : isFromDen
+                        ? 'Clan Den Reading Quest Complete!'
+                        : isDailyChallenge
+                          ? 'Daily Challenge Complete!'
+                          : 'StarClan Gate Unlocked!'}
                 </h2>
               </div>
             </div>
@@ -902,17 +908,20 @@ export function WordGateModal({
             </div>
 
             <h3 className="font-display mt-3 text-3xl font-bold text-[#292130]">
-              {isDailyChallenge
-                ? 'Daily Challenge Conquered!'
-                : level.id < 12
-                  ? `Level ${level.id + 1} Unlocked!`
-                  : 'StarClan Champion!'}
+              {isFromDen
+                ? 'Back to Clan Den!'
+                : isDailyChallenge
+                  ? 'Daily Challenge Conquered!'
+                  : level.id < 12
+                    ? `Level ${level.id + 1} Unlocked!`
+                    : 'StarClan Champion!'}
             </h3>
 
             <p className="mt-2 text-sm text-[#5d5368]">
               You mastered {words.map((w) => w.word).join(', ')}, solved 4 i-Ready
               Reading &amp; Word Power challenges, and earned{' '}
               <span className="font-bold text-[#c98617]">+{totalCoinsEarned} Star Coins</span>
+              {isFromDen ? ' + 25 Cat Growth XP' : ''}
               {streakBonusCoins > 0 ? ` (including +${streakBonusCoins} First-Try Bonus!)` : '!'}
             </p>
 
@@ -951,15 +960,27 @@ export function WordGateModal({
             )}
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-              {!isDailyChallenge && level.id < 12 && (
+              {isFromDen ? (
                 <button
                   type="button"
                   onClick={onGoNextLevel}
-                  className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#d94b75] px-6 py-3 text-sm font-bold text-white hover:bg-[#be3b62]"
+                  className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#2c8a67] px-6 py-3 text-sm font-bold text-white hover:bg-[#227154]"
                 >
-                  Play Level {level.id + 1}
+                  Back to Clan Den
                   <ArrowRight className="h-4 w-4" />
                 </button>
+              ) : (
+                !isDailyChallenge &&
+                level.id < 12 && (
+                  <button
+                    type="button"
+                    onClick={onGoNextLevel}
+                    className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#d94b75] px-6 py-3 text-sm font-bold text-white hover:bg-[#be3b62]"
+                  >
+                    Play Level {level.id + 1}
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                )
               )}
               <button
                 type="button"
@@ -973,7 +994,7 @@ export function WordGateModal({
                 onClick={onCloseToMap}
                 className="whitespace-nowrap rounded-xl border border-[#e6dccf] bg-[#faf6f0] px-5 py-3 text-sm font-semibold text-[#5d5368] hover:bg-[#f3ece2]"
               >
-                Home Stage
+                {isFromDen ? 'Back to Den' : 'Home Stage'}
               </button>
             </div>
           </div>

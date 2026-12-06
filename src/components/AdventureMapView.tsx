@@ -17,7 +17,6 @@ import {
   AdventureLevel,
   AdventureProgress,
   COMPANION_KITS,
-  GameDifficulty,
   getDailyChallengeLevel,
   getGameTypeLabel,
   getRealmById,
@@ -29,13 +28,13 @@ import {
 import { computeAdaptiveProfile } from '../data/memoryEngine';
 import { WarriorCat } from '../types';
 import { DressedCatPortrait } from './DressedCatPortrait';
+import { GameCardArt } from './GameCardArt';
 
 interface AdventureMapViewProps {
   progress: AdventureProgress;
   activeCat: WarriorCat;
   onStartLevel: (level: AdventureLevel) => void;
   onStartDailyChallenge: (level: AdventureLevel) => void;
-  onChangeDifficulty: (difficulty: GameDifficulty) => void;
   onOpenMistakeDen: () => void;
   onOpenHouse: () => void;
   onOpenStudio: () => void;
@@ -46,7 +45,6 @@ export function AdventureMapView({
   activeCat,
   onStartLevel,
   onStartDailyChallenge,
-  onChangeDifficulty,
   onOpenMistakeDen,
   onOpenHouse,
   onOpenStudio,
@@ -297,40 +295,9 @@ export function AdventureMapView({
       {/* Realm Filter Bar + Chest Progress */}
       <section aria-label="Filter Games by Realm" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="font-display text-2xl font-bold text-[#292130]">
-              Warrior Games
-            </h2>
-            <div
-              role="group"
-              aria-label="Game speed difficulty"
-              className="inline-flex items-center gap-1 rounded-xl border border-[#e6dccf] bg-[#f4ede3] p-1"
-            >
-              {(
-                [
-                  { id: 'easy', label: 'Easy' },
-                  { id: 'normal', label: 'Normal' },
-                  { id: 'hard', label: 'Fast' },
-                ] as { id: GameDifficulty; label: string }[]
-              ).map((opt) => {
-                const active = (progress.gameDifficulty || 'easy') === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => onChangeDifficulty(opt.id)}
-                    className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
-                      active
-                        ? 'bg-[#2c8a67] text-white shadow-xs'
-                        : 'text-[#5d5368] hover:text-[#292130]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <h2 className="font-display text-2xl font-bold text-[#292130]">
+            Warrior Games
+          </h2>
 
           <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#e6dccf] bg-[#f4ede3] p-1">
             <button
@@ -397,21 +364,14 @@ export function AdventureMapView({
                 }}
                 className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-[#e6dccf] bg-white shadow-xs transition-all hover:-translate-y-0.5 hover:border-[#d94b75]/60 hover:shadow-md focus-visible:outline-2 focus-visible:outline-[#d94b75]"
               >
-                {/* Painted Realm Artwork Strip */}
-                <div className="relative h-24 w-full overflow-hidden bg-[#292130]">
-                  <img
-                    src={realm.image}
-                    alt={`${realm.name} — ${level.title}`}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#231a2b]/88 via-[#231a2b]/30 to-transparent" />
+                {/* Unmistakable Mini-Gameplay Preview Art */}
+                <div className="relative h-36 w-full overflow-hidden bg-[#292130]">
+                  <div className="h-full w-full transition-transform duration-300 group-hover:scale-105">
+                    <GameCardArt gameType={level.gameType} className="h-full w-full" />
+                  </div>
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#1c1524]/88 via-[#1c1524]/45 to-transparent" />
                   <div className="absolute inset-x-4 bottom-2.5 flex items-end justify-between gap-2 text-white">
-                    <div className="min-w-0 text-xs font-semibold text-white/90">
-                      <span>Level {level.id}</span>
-                      <span aria-hidden="true" className="mx-1.5 opacity-60">
-                        ·
-                      </span>
+                    <div className="min-w-0 text-xs font-bold text-white drop-shadow-xs">
                       <span>{getGameTypeLabel(level.gameType, 'en')}</span>
                     </div>
                     {stars > 0 ? (

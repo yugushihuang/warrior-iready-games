@@ -1,7 +1,7 @@
 import { Music, RotateCcw } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdventureLevel, RealmInfo } from '../../data/adventureData';
-import { playBattleSfx } from '../../utils/audioAndIcon';
+import { playBattleSfx, playPianoTone } from '../../utils/audioAndIcon';
 
 interface MoonpoolRhythmGameProps {
   level: AdventureLevel;
@@ -31,24 +31,7 @@ const LANE_COLORS = ['#ec4899', '#8b5cf6', '#38bdf8', '#f59e0b'];
 const SILENT_ROUND_MS = 60_000;
 
 function playPianoNote(hz: number) {
-  try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(hz, ctx.currentTime);
-    gain.gain.setValueAtTime(0.001, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.24, ctx.currentTime + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.32);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.34);
-    window.setTimeout(() => ctx.close().catch(() => {}), 400);
-  } catch {
-    playBattleSfx('correct');
-  }
+  playPianoTone(hz);
 }
 
 export function MoonpoolRhythmGame({
