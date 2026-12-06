@@ -1,12 +1,14 @@
 import {
+  BookOpen,
   CheckCircle2,
+  Puzzle,
   RotateCw,
   Sparkles,
   Volume2,
   Wand2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { ALL_GATE_WORDS, AdventureProgress } from '../data/adventureData';
+import { useEffect, useMemo, useState } from 'react';
+import { ALL_GATE_WORDS, AdventureProgress, AdventureWord } from '../data/adventureData';
 import {
   ALL_IREADY_SKILL_QUESTIONS,
   IREADY_CHEAT_CARDS,
@@ -14,11 +16,18 @@ import {
   IReadySkillQuestion,
   SKILL_CATEGORY_META,
 } from '../data/ireadySkillBank';
-import { playBattleSfx, speakText, unlockSpeechOnGesture } from '../utils/audioAndIcon';
+import {
+  playBattleSfx,
+  speakText,
+  stopSpeech,
+  unlockSpeechOnGesture,
+} from '../utils/audioAndIcon';
 
 interface WordBookViewProps {
   progress: AdventureProgress;
+  initialSection?: 'skills' | 'diary' | 'mistakes';
   onSkillAnswered: (skillId: string, earnedBonusCoins: number) => void;
+  onResolveMistake?: (kind: 'word' | 'skill', id: string, bonusCoins: number) => void;
 }
 
 function shuffle<T>(arr: T[]): T[] {
@@ -30,9 +39,13 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function highlightWordInSentence(sentence: string, highlightWord?: string) {
   if (!highlightWord) return sentence;
-  const regex = new RegExp(`(${highlightWord})`, 'i');
+  const regex = new RegExp(`(${escapeRegExp(highlightWord)})`, 'i');
   return sentence.split(regex).map((part, idx) =>
     part.toLowerCase() === highlightWord.toLowerCase() ? (
       <span
@@ -48,24 +61,40 @@ function highlightWordInSentence(sentence: string, highlightWord?: string) {
 }
 
 const SKILL_CATEGORIES: { id: 'all' | IReadySkillCategory; label: string }[] = [
-  { id: 'all', label: 'All Skills' },
+  { id: 'all', label: 'All Skills (540–600)' },
+  { id: 'comprehension', label: 'Reading Comprehension' },
+  { id: 'context_clues', label: 'Context Clues' },
+  { id: 'figurative', label: 'Figurative Language' },
   { id: 'word_transform', label: 'Suffixes (-ion, -ness, -ly)' },
   { id: 'prefix', label: 'Prefixes' },
-  { id: 'roots', label: 'Roots' },
+  { id: 'roots', label: 'Greek & Latin Roots' },
   { id: 'multiple_meaning', label: 'Multiple Meaning' },
   { id: 'shades_of_meaning', label: 'Word Strength' },
   { id: 'homophones', label: 'Homophones' },
   { id: 'syn_ant', label: 'Synonyms & Antonyms' },
 ];
 
-export function WordBookView({ progress, onSkillAnswered }: WordBookViewProps) {
-  const { masteredWords, answeredSkillIds } = progress;
-  const [section, setSection] = useState<'skills' | 'diary'>('skills');
+type MistakeItem =
+  | { kind: 'word'; id: string; word: AdventureWord }
+  | { kind: 'skill'; id: string; skill: IReadySkillQuestion };
+
+export function WordBookView({
+  progress,
+  initialSection = 'skills',
+  onSkillAnswered,
+  onResolveMistake,
+}: WordBookViewProps) {
+  const { masteredWords, answeredSkillIds, missedWordIds, missedSkillIds } = progress;
+  const [section, setSection] = useState<'skills' | 'diary' | 'mistakes'>(initialSection);
+
+  useEffect(() => {
+    return () => {
+      stopSpeech();
+    };
+  }, []);
 
   // Skill Practice State
-  const [skillCategory, setSkillCategory] = useState<'all' | IReadySkillCategory>(
-    'word_transform'
-  );
+  const [skillCategory, setSkillCategory] = useState<'all' | IReadySkillCategory>('all');
   const [questionIdx, setQuestionIdx] = useState(0);
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
   const [showRuleCards, setShowRuleCards] = useState(true);
@@ -75,11 +104,39 @@ export function WordBookView({ progress, onSkillAnswered }: WordBookViewProps) {
     return ALL_IREADY_SKILL_QUESTIONS.filter((q) => q.category === skillCategory);
   }, [skillCategory]);
 
-  const currentSkillQ = skillPool[questionIdx % skillPool.length];
+  const currentSkillQ =
+    skillPool.length > 0 ? skillPool[questionIdx % skillPool.length] : null;
   const currentOptions = useMemo(() => {
     if (!currentSkillQ) return [];
     return shuffle([currentSkillQ.correctAnswer, ...currentSkillQ.distractors]);
   }, [currentSkillQ]);
+
+  // Mistake Den State
+  const mistakeItems = useMemo<MistakeItem[]>(() => {
+    const items: MistakeItem[] = [];
+    for (const w of ALL_GATE_WORDS) {
+      if (missedWordIds[w.id]) items.push({ kind: 'word', id: w.id, word: w });
+    }
+    for (const s of ALL_IREADY_SKILL_QUESTIONS) {
+      if (missedSkillIds[s.id]) items.push({ kind: 'skill', id: s.id, skill: s });
+    }
+    return items;
+  }, [missedWordIds, missedSkillIds]);
+
+  const [mistakeIdx, setMistakeIdx] = useState(0);
+  const [mistakeChoice, setMistakeChoice] = useState<string | null>(null);
+  const [mistakeMsg, setMistakeMsg] = useState<string>('');
+
+  const activeMistake =
+    mistakeItems.length > 0 ? mistakeItems[mistakeIdx % mistakeItems.length] : null;
+
+  const activeMistakeOptions = useMemo(() => {
+    if (!activeMistake) return [];
+    if (activeMistake.kind === 'word') {
+      return shuffle([activeMistake.word.kidDef, ...activeMistake.word.distractorDefs]);
+    }
+    return shuffle([activeMistake.skill.correctAnswer, ...activeMistake.skill.distractors]);
+  }, [activeMistake]);
 
   // Word Diary State
   const [wordFilter, setWordFilter] = useState<'all' | 'mastered' | 'upcoming'>('all');
@@ -122,7 +179,36 @@ export function WordBookView({ progress, onSkillAnswered }: WordBookViewProps) {
 
   const handleNextSkillQuestion = () => {
     setSelectedChoice(null);
-    setQuestionIdx((i) => (i + 1) % skillPool.length);
+    if (skillPool.length > 0) {
+      setQuestionIdx((i) => (i + 1) % skillPool.length);
+    }
+  };
+
+  const handleAnswerMistake = (choice: string) => {
+    if (!activeMistake) return;
+    const correctAns =
+      activeMistake.kind === 'word'
+        ? activeMistake.word.kidDef
+        : activeMistake.skill.correctAnswer;
+    setMistakeChoice(choice);
+
+    if (choice === correctAns) {
+      playBattleSfx('victory');
+      setMistakeMsg('Conquered! +5 Star Coins earned and removed from your Mistake Den!');
+      window.setTimeout(() => {
+        onResolveMistake?.(activeMistake.kind, activeMistake.id, 5);
+        setMistakeChoice(null);
+        setMistakeMsg('');
+        setMistakeIdx(0);
+      }, 950);
+    } else {
+      playBattleSfx('hurt');
+      setMistakeMsg(
+        activeMistake.kind === 'word'
+          ? `Hint: ${activeMistake.word.memoryTrick}`
+          : `Rule: ${activeMistake.skill.ruleSummary} (${activeMistake.skill.ruleExample})`
+      );
+    }
   };
 
   const isCorrect =
@@ -148,10 +234,13 @@ export function WordBookView({ progress, onSkillAnswered }: WordBookViewProps) {
           </div>
         </div>
 
-        <div className="inline-flex items-center gap-1 rounded-xl bg-[#f3ece2] p-1">
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-[#f3ece2] p-1">
           <button
             type="button"
-            onClick={() => setSection('skills')}
+            onClick={() => {
+              stopSpeech();
+              setSection('skills');
+            }}
             className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
               section === 'skills'
                 ? 'bg-white text-[#292130] shadow-xs'
@@ -162,14 +251,34 @@ export function WordBookView({ progress, onSkillAnswered }: WordBookViewProps) {
           </button>
           <button
             type="button"
-            onClick={() => setSection('diary')}
+            onClick={() => {
+              stopSpeech();
+              setSection('mistakes');
+              setMistakeChoice(null);
+              setMistakeMsg('');
+            }}
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
+              section === 'mistakes'
+                ? 'bg-white text-[#d94b75] shadow-xs'
+                : 'text-[#5d5368] hover:text-[#292130]'
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            Mistake Den ({mistakeItems.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              stopSpeech();
+              setSection('diary');
+            }}
             className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
               section === 'diary'
                 ? 'bg-white text-[#292130] shadow-xs'
                 : 'text-[#5d5368] hover:text-[#292130]'
             }`}
           >
-            Word Diary
+            Word Diary ({ALL_GATE_WORDS.length})
           </button>
         </div>
       </div>
@@ -335,7 +444,122 @@ export function WordBookView({ progress, onSkillAnswered }: WordBookViewProps) {
         </div>
       )}
 
-      {/* TAB 2: WORD DIARY & FLASHCARDS */}
+      {/* TAB 2: SMART MISTAKE DEN REVIEW */}
+      {section === 'mistakes' && (
+        <div className="space-y-5">
+          {!activeMistake ? (
+            <section className="rounded-3xl border border-[#2c8a67]/30 bg-[#ecfdf5] p-10 text-center">
+              <CheckCircle2 className="mx-auto h-12 w-12 text-[#2c8a67]" />
+              <h2 className="font-display mt-3 text-2xl font-bold text-[#1e5c45]">
+                Your Mistake Den is Sparkly Clean!
+              </h2>
+              <p className="mx-auto mt-2 max-w-md text-sm text-[#2c6648]">
+                Any word or i-Ready Reading question you miss on the first try during a StarClan
+                Word Gate automatically appears here so you can practice and conquer it for +5 Star
+                Coins!
+              </p>
+            </section>
+          ) : (
+            <section className="rounded-3xl border border-[#e6dccf] bg-white p-6 sm:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs font-bold uppercase tracking-wide text-[#d94b75]">
+                  Mistake Review {(mistakeIdx % mistakeItems.length) + 1} of{' '}
+                  {mistakeItems.length} · Conquer for +5 Star Coins!
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSpeak(
+                      activeMistake.kind === 'word'
+                        ? activeMistake.word.word
+                        : `${activeMistake.skill.prompt} ${activeMistake.skill.sentence || ''}`
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#e6dccf] bg-[#faf6f0] px-3.5 py-1.5 text-xs font-semibold text-[#292130] hover:bg-[#f3ece2]"
+                >
+                  <Volume2 className="h-3.5 w-3.5 text-[#d94b75]" />
+                  Read Aloud
+                </button>
+              </div>
+
+              {activeMistake.kind === 'word' ? (
+                <>
+                  <h2 className="font-display mt-3 text-3xl font-bold text-[#292130]">
+                    What does &ldquo;{activeMistake.word.word}&rdquo; mean?
+                  </h2>
+                  {activeMistake.word.wordParts && (
+                    <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#6d4c9c]">
+                      <Puzzle className="h-3.5 w-3.5" />
+                      {activeMistake.word.wordParts}
+                    </div>
+                  )}
+                  <p className="mt-3 rounded-xl bg-[#faf6f0] p-3.5 text-sm text-[#5d5368]">
+                    Story Clue: {activeMistake.word.storyFull}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="mt-2 text-xs font-semibold text-[#6d4c9c]">
+                    {activeMistake.skill.skillBadge}
+                  </div>
+                  <h2 className="font-display mt-1 text-2xl font-bold text-[#292130]">
+                    {activeMistake.skill.prompt}
+                  </h2>
+                  {activeMistake.skill.sentence && (
+                    <p className="mt-3 rounded-xl bg-[#faf6f0] p-3.5 text-sm leading-relaxed text-[#292130]">
+                      {highlightWordInSentence(
+                        activeMistake.skill.sentence,
+                        activeMistake.skill.highlightWord
+                      )}
+                    </p>
+                  )}
+                </>
+              )}
+
+              <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {activeMistakeOptions.map((opt) => {
+                  const correctAns =
+                    activeMistake.kind === 'word'
+                      ? activeMistake.word.kidDef
+                      : activeMistake.skill.correctAnswer;
+                  const picked = mistakeChoice === opt;
+                  const isRight = opt === correctAns;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => handleAnswerMistake(opt)}
+                      className={`rounded-2xl border px-4 py-4 text-left text-sm font-semibold transition-colors ${
+                        picked && isRight
+                          ? 'border-[#2c8a67] bg-[#ecfdf5] text-[#1e5c45]'
+                          : picked && !isRight
+                            ? 'border-[#d94b75] bg-[#fff1f4] text-[#9f264b]'
+                            : 'border-[#e6dccf] bg-[#faf6f0] text-[#292130] hover:border-[#d94b75] hover:bg-[#fff5f7]'
+                      }`}
+                    >
+                      {opt}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {mistakeMsg && (
+                <div
+                  className={`mt-4 rounded-2xl border p-4 text-sm font-semibold ${
+                    mistakeMsg.startsWith('Conquered')
+                      ? 'border-[#2c8a67]/40 bg-[#ecfdf5] text-[#1e5c45]'
+                      : 'border-[#d94b75]/40 bg-[#fff1f4] text-[#9f264b]'
+                  }`}
+                >
+                  {mistakeMsg}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: WORD DIARY & FLASHCARDS */}
       {section === 'diary' && (
         <div className="space-y-6">
           {currentFlash && (
@@ -386,6 +610,11 @@ export function WordBookView({ progress, onSkillAnswered }: WordBookViewProps) {
               {showBack && (
                 <div className="mt-4 border-t border-[#f3ece2] pt-4 text-sm text-[#292130]">
                   <p className="font-semibold">{currentFlash.kidDef}</p>
+                  {currentFlash.wordParts && (
+                    <p className="mt-1 text-xs font-semibold text-[#6d4c9c]">
+                      Word Parts: {currentFlash.wordParts}
+                    </p>
+                  )}
                   <p className="mt-1 text-[#5d5368]">{currentFlash.storyFull}</p>
                   <p className="mt-1 text-xs font-medium text-[#2c8a67]">
                     {currentFlash.memoryTrick}
@@ -459,6 +688,11 @@ export function WordBookView({ progress, onSkillAnswered }: WordBookViewProps) {
                       <p className="mt-2 text-sm leading-relaxed text-[#5d5368]">
                         {w.kidDef}
                       </p>
+                      {w.wordParts && (
+                        <p className="mt-1.5 text-xs font-semibold text-[#6d4c9c]">
+                          {w.wordParts}
+                        </p>
+                      )}
                     </div>
 
                     <p className="mt-3 border-t border-[#f3ece2] pt-3 text-xs text-[#7f748c]">

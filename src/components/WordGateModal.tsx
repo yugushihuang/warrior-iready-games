@@ -2,13 +2,16 @@ import {
   ArrowRight,
   BookOpen,
   Check,
+  Flame,
+  Gift,
   HelpCircle,
+  Puzzle,
   Sparkles,
   Star,
   Volume2,
   Wand2,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ACCESSORIES,
   AdventureLevel,
@@ -22,18 +25,30 @@ import {
   pickFreshGateSkills,
 } from '../data/ireadySkillBank';
 import { WarriorCat } from '../types';
-import { playBattleSfx, speakText, unlockSpeechOnGesture } from '../utils/audioAndIcon';
+import {
+  playBattleSfx,
+  speakText,
+  stopSpeech,
+  unlockSpeechOnGesture,
+} from '../utils/audioAndIcon';
 import { DressedCatPortrait } from './DressedCatPortrait';
 
 interface WordGateModalProps {
   level: AdventureLevel;
   starsEarned: number;
+  isDailyChallenge?: boolean;
+  realmChestAwarded?: boolean;
   cat: WarriorCat;
   equipped: AdventureProgress['equippedAccessories'];
   seenWordIds: Record<string, boolean>;
   answeredSkillIds: Record<string, boolean>;
   onMarkLearned: (wordIds: string[], skillIds: string[]) => void;
-  onGatePassed: (wordIds: string[], skillQuestionIds: string[]) => void;
+  onRecordMistake?: (wordId?: string, skillId?: string) => void;
+  onGatePassed: (
+    wordIds: string[],
+    skillQuestionIds: string[],
+    streakBonusCoins: number
+  ) => void;
   onGoNextLevel: () => void;
   onGoStudio: () => void;
   onCloseToMap: () => void;
@@ -48,9 +63,13 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function renderHighlightedSentence(sentence: string, highlightWord?: string) {
   if (!highlightWord) return sentence;
-  const regex = new RegExp(`(${highlightWord})`, 'i');
+  const regex = new RegExp(`(${escapeRegExp(highlightWord)})`, 'i');
   const parts = sentence.split(regex);
   return parts.map((part, idx) =>
     part.toLowerCase() === highlightWord.toLowerCase() ? (
@@ -77,11 +96,14 @@ type QuizStep =
 export function WordGateModal({
   level,
   starsEarned,
+  isDailyChallenge = false,
+  realmChestAwarded = false,
   cat,
   equipped,
   seenWordIds,
   answeredSkillIds,
   onMarkLearned,
+  onRecordMistake,
   onGatePassed,
   onGoNextLevel,
   onGoStudio,
@@ -106,7 +128,7 @@ export function WordGateModal({
     const s2 = skills[2] || s0;
     const s3 = skills[3] || s1;
 
-    const steps: QuizStep[] = [
+    return [
       { kind: 'meaning', word: w0, options: shuffle([w0.kidDef, ...w0.distractorDefs]) },
       { kind: 'spell', word: w1 },
       { kind: 'cloze', word: w2, options: shuffle([w2.word, ...w2.distractorWords]) },
@@ -133,7 +155,6 @@ export function WordGateModal({
         options: shuffle([s3.correctAnswer, ...s3.distractors]),
       },
     ];
-    return steps;
   }, [words, skills]);
 
   const [stage, setStage] = useState<GateStage>('memorize');
@@ -142,8 +163,14 @@ export function WordGateModal({
   const totalStudyCards = words.length + Math.min(2, skills.length);
   const [studyIdx, setStudyIdx] = useState(0);
 
-  // Stage 2: 9-question trial
+  // Stage 2: 9-question trial + First-Try Streak Bonus Coins
   const [quizIdx, setQuizIdx] = useState(0);
+  const [firstTryOnCurrent, setFirstTryOnCurrent] = useState(true);
+  const [streak, setStreak] = useState(0);
+  const [streakBonusCoins, setStreakBonusCoins] = useState(0);
+  const streakCoinsRef = useRef(0);
+  const advanceTimerRef = useRef<number | null>(null);
+
   const [feedback, setFeedback] = useState<{
     kind: 'idle' | 'wrong' | 'right';
     message: string;
@@ -158,6 +185,16 @@ export function WordGateModal({
   >([]);
   const [placedTileIds, setPlacedTileIds] = useState<number[]>([]);
   const [showSpellTip, setShowSpellTip] = useState(false);
+
+  // Clean up speech & pending timer on unmount
+  useEffect(() => {
+    return () => {
+      if (advanceTimerRef.current !== null) {
+        window.clearTimeout(advanceTimerRef.current);
+      }
+      stopSpeech();
+    };
+  }, []);
 
   // Re-initialize letter tiles whenever entering a spelling question
   useEffect(() => {
@@ -176,12 +213,16 @@ export function WordGateModal({
   const currentStudySkill =
     studyIdx >= words.length ? skills[studyIdx - words.length] || skills[0] : null;
 
-  const unlockedAccessory = level.rewardAccessoryId
-    ? ACCESSORIES.find((a) => a.id === level.rewardAccessoryId)
-    : null;
-  const unlockedKit = level.rewardKitId
-    ? COMPANION_KITS.find((k) => k.id === level.rewardKitId)
-    : null;
+  const unlockedAccessory =
+    !isDailyChallenge && level.rewardAccessoryId
+      ? ACCESSORIES.find((a) => a.id === level.rewardAccessoryId)
+      : null;
+  const unlockedKit =
+    !isDailyChallenge && level.rewardKitId
+      ? COMPANION_KITS.find((k) => k.id === level.rewardKitId)
+      : null;
+
+  const bonusPerFirstTry = isDailyChallenge ? 6 : 3;
 
   const handleHear = (text: string) => {
     unlockSpeechOnGesture();
@@ -196,11 +237,26 @@ export function WordGateModal({
     } else {
       setStage('quiz');
       setQuizIdx(0);
+      setFirstTryOnCurrent(true);
       setFeedback({ kind: 'idle', message: '' });
     }
   };
 
+  const handleMiss = (wordId?: string, skillId?: string) => {
+    if (firstTryOnCurrent) {
+      setFirstTryOnCurrent(false);
+      setStreak(0);
+      onRecordMistake?.(wordId, skillId);
+    }
+  };
+
   const advanceQuizOrFinish = (solvedWordId?: string, solvedSkillId?: string) => {
+    if (firstTryOnCurrent) {
+      setStreak((s) => s + 1);
+      streakCoinsRef.current += bonusPerFirstTry;
+      setStreakBonusCoins(streakCoinsRef.current);
+    }
+
     if (solvedWordId || solvedSkillId) {
       onMarkLearned(
         solvedWordId ? [solvedWordId] : [],
@@ -208,15 +264,21 @@ export function WordGateModal({
       );
     }
 
-    setTimeout(() => {
+    if (advanceTimerRef.current !== null) {
+      window.clearTimeout(advanceTimerRef.current);
+    }
+
+    advanceTimerRef.current = window.setTimeout(() => {
       setFeedback({ kind: 'idle', message: '' });
       if (quizIdx < quizSteps.length - 1) {
         setQuizIdx((q) => q + 1);
+        setFirstTryOnCurrent(true);
       } else {
         playBattleSfx('victory');
         onGatePassed(
           words.map((w) => w.id),
-          skills.map((s) => s.id)
+          skills.map((s) => s.id),
+          streakCoinsRef.current
         );
         setStage('celebrate');
       }
@@ -230,11 +292,14 @@ export function WordGateModal({
       playBattleSfx('correct');
       setFeedback({
         kind: 'right',
-        message: `Spot on! You remembered "${target.word}"!`,
+        message: firstTryOnCurrent
+          ? `Spot on! First-try bonus +${bonusPerFirstTry} Star Coins!`
+          : `Spot on! You remembered "${target.word}"!`,
       });
       advanceQuizOrFinish(target.id);
     } else {
       playBattleSfx('hurt');
+      handleMiss(target.id);
       setFeedback({
         kind: 'wrong',
         message: `Almost! Hint: ${target.memoryTrick}`,
@@ -263,11 +328,14 @@ export function WordGateModal({
         playBattleSfx('correct');
         setFeedback({
           kind: 'right',
-          message: `Perfect spelling: ${currentSpellWord.toUpperCase()}!`,
+          message: firstTryOnCurrent
+            ? `Perfect spelling: ${currentSpellWord.toUpperCase()}! +${bonusPerFirstTry} Bonus Coins!`
+            : `Perfect spelling: ${currentSpellWord.toUpperCase()}!`,
         });
         advanceQuizOrFinish(currentQuiz.word.id);
       } else {
         playBattleSfx('hurt');
+        handleMiss(currentQuiz.word.id);
         setFeedback({
           kind: 'wrong',
           message: `Close! Tap any placed letter to remove it. Tip: ${currentQuiz.word.spellHint}`,
@@ -334,11 +402,14 @@ export function WordGateModal({
       playBattleSfx('correct');
       setFeedback({
         kind: 'right',
-        message: `Great fit! "${target.word}" completes the story!`,
+        message: firstTryOnCurrent
+          ? `Great fit! "${target.word}" completes the story! +${bonusPerFirstTry} Bonus Coins!`
+          : `Great fit! "${target.word}" completes the story!`,
       });
       advanceQuizOrFinish(target.id);
     } else {
       playBattleSfx('hurt');
+      handleMiss(target.id);
       setFeedback({
         kind: 'wrong',
         message: `Try again! Remember: "${target.word}" means ${target.kidDef}`,
@@ -353,11 +424,14 @@ export function WordGateModal({
       playBattleSfx('correct');
       setFeedback({
         kind: 'right',
-        message: `Brilliant! ${targetSkill.explanation}`,
+        message: firstTryOnCurrent
+          ? `Brilliant! +${bonusPerFirstTry} Bonus Coins! ${targetSkill.explanation}`
+          : `Brilliant! ${targetSkill.explanation}`,
       });
       advanceQuizOrFinish(undefined, targetSkill.id);
     } else {
       playBattleSfx('hurt');
+      handleMiss(undefined, targetSkill.id);
       setFeedback({
         kind: 'wrong',
         message: `Not quite! Remember: ${targetSkill.ruleSummary} (${targetSkill.ruleExample})`,
@@ -370,17 +444,22 @@ export function WordGateModal({
       ? Math.round(((quizIdx + (feedback.kind === 'right' ? 1 : 0)) / quizSteps.length) * 100)
       : Math.round(((studyIdx + 1) / totalStudyCards) * 100);
 
+  const baseCoins = isDailyChallenge ? level.rewardCoins * 2 : level.rewardCoins;
+  const totalCoinsEarned = baseCoins + streakBonusCoins + (realmChestAwarded ? 50 : 0);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#292130]/65 p-3 backdrop-blur-sm sm:p-6">
       <div className="anim-pop-in max-h-[94dvh] w-full max-w-4xl overflow-y-auto rounded-3xl border border-[#e6dccf] bg-[#faf6f0] p-6 shadow-2xl sm:p-9">
         {/* Header Bar */}
         <div className="border-b border-[#e6dccf] pb-4">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <DressedCatPortrait cat={cat} equipped={equipped} className="h-14 w-14" />
               <div>
                 <div className="text-xs font-semibold text-[#6d4c9c]">
-                  Level {level.id} · StarClan Word &amp; Skill Gate
+                  {isDailyChallenge
+                    ? 'Daily StarClan Challenge (2× Coins) · Word & Skill Gate'
+                    : `Level ${level.id} · StarClan Word & Skill Gate`}
                 </div>
                 <h2 className="font-display text-xl font-bold text-[#292130]">
                   {stage === 'memorize'
@@ -389,16 +468,31 @@ export function WordGateModal({
                       : 'Word Power Rule'
                     : stage === 'quiz'
                       ? 'Pass the 9-Question Gate Trial'
-                      : 'StarClan Gate Unlocked!'}
+                      : isDailyChallenge
+                        ? 'Daily Challenge Complete!'
+                        : 'StarClan Gate Unlocked!'}
                 </h2>
               </div>
             </div>
 
             {stage !== 'celebrate' && (
-              <div className="font-num text-sm font-bold text-[#5d5368]">
-                {stage === 'memorize'
-                  ? `Study ${studyIdx + 1}/${totalStudyCards}`
-                  : `Q ${quizIdx + 1}/${quizSteps.length}`}
+              <div className="flex items-center gap-3">
+                {stage === 'quiz' && streak >= 2 && (
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-[#fef3c7] px-3 py-1 text-xs font-bold text-[#b4690e]">
+                    <Flame className="h-3.5 w-3.5 fill-[#f59e0b] text-[#d97706]" />
+                    {streak} Streak
+                  </span>
+                )}
+                {stage === 'quiz' && streakBonusCoins > 0 && (
+                  <span className="font-num text-xs font-bold text-[#c98617]">
+                    +{streakBonusCoins} Coins
+                  </span>
+                )}
+                <div className="font-num text-sm font-bold text-[#5d5368]">
+                  {stage === 'memorize'
+                    ? `Study ${studyIdx + 1}/${totalStudyCards}`
+                    : `Q ${quizIdx + 1}/${quizSteps.length}`}
+                </div>
               </div>
             )}
           </div>
@@ -449,6 +543,16 @@ export function WordGateModal({
                       {currentStudyWord.kidDef}
                     </p>
                   </div>
+
+                  {currentStudyWord.wordParts && (
+                    <div className="flex items-start gap-2.5 rounded-xl bg-[#f5f0ff] p-3.5 text-sm text-[#4c2e83]">
+                      <Puzzle className="mt-0.5 h-4 w-4 shrink-0 text-[#6d4c9c]" />
+                      <div>
+                        <span className="font-bold">Word Parts (i-Ready Secret): </span>
+                        {currentStudyWord.wordParts}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="rounded-xl bg-[#faf6f0] p-3.5">
                     <div className="flex items-center justify-between gap-2">
@@ -519,7 +623,7 @@ export function WordGateModal({
               <div className="text-xs font-medium text-[#7f748c]">
                 {studyIdx < totalStudyCards - 1
                   ? words.map((w) => w.word).join(' · ')
-                  : 'Ready for your 9-question gate challenge!'}
+                  : `Answer right on your first try to earn +${bonusPerFirstTry} bonus Star Coins each!`}
               </div>
 
               <button
@@ -779,15 +883,26 @@ export function WordGateModal({
             </div>
 
             <h3 className="font-display mt-3 text-3xl font-bold text-[#292130]">
-              {level.id < 12
-                ? `Level ${level.id + 1} Unlocked!`
-                : 'StarClan Champion!'}
+              {isDailyChallenge
+                ? 'Daily Challenge Conquered!'
+                : level.id < 12
+                  ? `Level ${level.id + 1} Unlocked!`
+                  : 'StarClan Champion!'}
             </h3>
 
             <p className="mt-2 text-sm text-[#5d5368]">
               You mastered {words.map((w) => w.word).join(', ')}, solved 4 i-Ready
-              Word Power challenges, and earned +{level.rewardCoins} Star Coins!
+              Reading &amp; Word Power challenges, and earned{' '}
+              <span className="font-bold text-[#c98617]">+{totalCoinsEarned} Star Coins</span>
+              {streakBonusCoins > 0 ? ` (including +${streakBonusCoins} First-Try Bonus!)` : '!'}
             </p>
+
+            {realmChestAwarded && (
+              <div className="mx-auto mt-4 flex max-w-md items-center justify-center gap-2 rounded-2xl border border-[#2c8a67]/40 bg-[#ecfdf5] px-5 py-3 text-sm font-bold text-[#1e5c45]">
+                <Gift className="h-5 w-5 text-[#2c8a67]" />
+                Realm Champion Chest Opened! +50 Bonus Star Coins!
+              </div>
+            )}
 
             {(unlockedAccessory || unlockedKit) && (
               <div className="mx-auto mt-5 max-w-md rounded-2xl border border-[#e6dccf] bg-white p-5">
@@ -817,7 +932,7 @@ export function WordGateModal({
             )}
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-              {level.id < 12 && (
+              {!isDailyChallenge && level.id < 12 && (
                 <button
                   type="button"
                   onClick={onGoNextLevel}

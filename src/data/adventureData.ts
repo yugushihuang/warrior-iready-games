@@ -1,4 +1,5 @@
 import { CATS } from './clansAndCats';
+import { IREADY_ACADEMIC_EXPANSION_WORDS } from './ireadyAcademicExpansion';
 import { IREADY_WORDS, SPELLING_EXTRA } from './ireadyWords';
 import { WarriorCat } from '../types';
 import warriorHeroForestImg from '../assets/images/warrior_hero_forest_1796514332559.jpg';
@@ -22,7 +23,16 @@ import realmBlossomStreamImg from '../assets/images/realm_blossom_stream_1796442
 import realmMoonpoolMeadowImg from '../assets/images/realm_moonpool_meadow_1796442932382.jpg';
 import realmSilverpeltPeakImg from '../assets/images/realm_silverpelt_peak_1796442933921.jpg';
 
-export type MiniGameType = 'leap' | 'match' | 'catch';
+export type MiniGameType =
+  | 'leap'
+  | 'match'
+  | 'catch'
+  | 'duel'
+  | 'clinic'
+  | 'bubble'
+  | 'memory'
+  | 'rhythm'
+  | 'treasure';
 export type LangMode = 'en' | 'bi';
 
 export interface AdventureWord {
@@ -37,6 +47,7 @@ export interface AdventureWord {
   distractorWords: [string, string, string];
   spellHint: string;
   memoryTrick: string;
+  wordParts?: string;
   levelId: number;
 }
 
@@ -109,6 +120,11 @@ export interface AdventureProgress {
   masteredWords: Record<string, boolean>;
   seenGateWordIds: Record<string, boolean>;
   answeredSkillIds: Record<string, boolean>;
+  missedWordIds: Record<string, boolean>;
+  missedSkillIds: Record<string, boolean>;
+  dailyChallengeDate: string | null;
+  dailyStreak: number;
+  claimedRealmChests: string[];
   ownedAccessories: string[];
   ownedKits: string[];
   starCoins: number;
@@ -1120,11 +1136,11 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 1,
     realmId: 'sunlit_glade',
-    title: 'Mossy Trail Dash',
-    zhTitle: '青苔小径跳跃',
+    title: 'Forest Trail & Cat Duels',
+    zhTitle: '森林跳跃与武士决斗',
     gameType: 'leap',
-    goalText: 'Collect 10 Sunlit Blossoms',
-    zhGoalText: '收集 10 朵阳光花朵',
+    goalText: 'Leap for 10 Blooms & Pick a Fight with Rivals',
+    zhGoalText: '收集 10 朵阳光花朵并挑战对手猫',
     targetCount: 10,
     speedScale: 1.0,
     rewardCoins: 25,
@@ -1134,8 +1150,8 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 2,
     realmId: 'sunlit_glade',
-    title: 'Spottedleaf’s Herb Basket',
-    zhTitle: '斑叶的草药篮',
+    title: 'Spottedleaf’s Herb Match',
+    zhTitle: '斑叶的草药消消乐',
     gameType: 'match',
     goalText: 'Match 9 Marigolds & 9 Catmint',
     zhGoalText: '消除 9 朵金盏花与 9 片猫薄荷',
@@ -1150,10 +1166,10 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 3,
     realmId: 'sunlit_glade',
-    title: 'Golden Butterfly Meadow',
-    zhTitle: '金色蝴蝶草地',
+    title: 'Golden Butterfly Catch',
+    zhTitle: '金色蝴蝶捕梦',
     gameType: 'catch',
-    goalText: 'Catch 12 Butterflies & Blooms',
+    goalText: 'Catch 12 Butterflies & Petals',
     zhGoalText: '接住 12 只蝴蝶与花朵',
     targetCount: 12,
     speedScale: 1.0,
@@ -1164,13 +1180,13 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 4,
     realmId: 'blossom_stream',
-    title: 'Stepping-Stone Sprint',
-    zhTitle: '溪流踏石冲刺',
-    gameType: 'leap',
-    goalText: 'Collect 13 Cherry Petals',
-    zhGoalText: '收集 13 片樱花花瓣',
-    targetCount: 13,
-    speedScale: 1.08,
+    title: 'Warrior Battle Arena',
+    zhTitle: '武士猫决斗擂台',
+    gameType: 'duel',
+    goalText: 'Pick a Fight & Defeat 3 Rival Warrior Cats',
+    zhGoalText: '挑选对手并击败 3 只武士猫',
+    targetCount: 3,
+    speedScale: 1.05,
     rewardCoins: 35,
     rewardAccessoryId: 'blossom_halo',
     wordIds: ['w_swift', 'w_breeze', 'w_lantern'],
@@ -1178,14 +1194,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 5,
     realmId: 'blossom_stream',
-    title: 'RiverClan Potion Mix',
-    zhTitle: '河族花蜜魔药',
-    gameType: 'match',
-    goalText: 'Match 11 Moonstones & 11 Honey',
-    zhGoalText: '消除 11 颗月光石与 11 滴蜂蜜',
-    targetCount: 11,
-    secondaryTarget: 11,
-    moveLimit: 18,
+    title: 'Healing Paw Clinic',
+    zhTitle: '巫医草药诊所',
+    gameType: 'clinic',
+    goalText: 'Brew Healing Remedies for 5 Clanmates',
+    zhGoalText: '调配草药治愈 5 位族猫伙伴',
+    targetCount: 5,
     speedScale: 1.05,
     rewardCoins: 40,
     rewardAccessoryId: 'butterfly_bow',
@@ -1194,12 +1208,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 6,
     realmId: 'blossom_stream',
-    title: 'Drifting Petal Shower',
-    zhTitle: '樱花雨捕梦',
-    gameType: 'catch',
-    goalText: 'Catch 15 Petals & Pearls',
-    zhGoalText: '接住 15 片花瓣与珍珠',
-    targetCount: 15,
+    title: 'Firefly Bubble Pop',
+    zhTitle: '萤火虫星光泡泡',
+    gameType: 'bubble',
+    goalText: 'Pop 22 Glowing Firefly & Rainbow Bubbles',
+    zhGoalText: '戳破 22 个发光星光泡泡',
+    targetCount: 14,
     speedScale: 1.08,
     rewardCoins: 45,
     rewardKitId: 'dewkit',
@@ -1208,13 +1222,13 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 7,
     realmId: 'moonpool_meadow',
-    title: 'Firefly Twilight Run',
-    zhTitle: '暮色萤火奔跑',
-    gameType: 'leap',
-    goalText: 'Collect 15 Twilight Fireflies',
-    zhGoalText: '收集 15 只暮色萤火虫',
-    targetCount: 15,
-    speedScale: 1.15,
+    title: 'StarClan Memory Flip',
+    zhTitle: '星族猫咪记忆翻牌',
+    gameType: 'memory',
+    goalText: 'Match 6 Pairs of Warrior Cat Portraits',
+    zhGoalText: '配对 6 组武士猫画像',
+    targetCount: 6,
+    speedScale: 1.1,
     rewardCoins: 45,
     rewardAccessoryId: 'moonstone_pendant',
     wordIds: ['w_serene', 'w_explore', 'w_compass'],
@@ -1222,14 +1236,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 8,
     realmId: 'moonpool_meadow',
-    title: 'Moonpool Crystal Brew',
-    zhTitle: '月池水晶调配',
-    gameType: 'match',
-    goalText: 'Match 12 Feathers & 12 Moonstones',
-    zhGoalText: '消除 12 片羽毛与 12 颗月光石',
-    targetCount: 12,
-    secondaryTarget: 12,
-    moveLimit: 20,
+    title: 'Moonpool Melody Stones',
+    zhTitle: '月池星光音乐石',
+    gameType: 'rhythm',
+    goalText: 'Play Back 4 Glowing StarClan Melodies',
+    zhGoalText: '演奏 4 首星族音乐旋律',
+    targetCount: 4,
     speedScale: 1.1,
     rewardCoins: 50,
     rewardAccessoryId: 'lavender_cape',
@@ -1238,12 +1250,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 9,
     realmId: 'moonpool_meadow',
-    title: 'Starlight Jar Catch',
-    zhTitle: '星光瓶收集',
-    gameType: 'catch',
-    goalText: 'Catch 18 Starlight Orbs',
-    zhGoalText: '接住 18 颗星光球',
-    targetCount: 18,
+    title: 'Paw-Print Treasure Hunt',
+    zhTitle: '猫爪寻宝大冒险',
+    gameType: 'treasure',
+    goalText: 'Follow Scent Clues to Dig Up 5 Relics',
+    zhGoalText: '追踪气味挖出 5 件星族宝物',
+    targetCount: 5,
     speedScale: 1.15,
     rewardCoins: 55,
     rewardKitId: 'honeykit',
@@ -1252,12 +1264,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 10,
     realmId: 'silverpelt_peak',
-    title: 'Starlight Ridge Leap',
-    zhTitle: '星光山脊飞跃',
-    gameType: 'leap',
-    goalText: 'Collect 18 Silverpelt Stars',
-    zhGoalText: '收集 18 颗银毛星辰',
-    targetCount: 18,
+    title: 'Silverpelt Grand Arena',
+    zhTitle: '银毛星峰决斗赛',
+    gameType: 'duel',
+    goalText: 'Win 3 Champion Duels Under Silverpelt',
+    zhGoalText: '在星河下赢得 3 场冠军决斗',
+    targetCount: 3,
     speedScale: 1.2,
     rewardCoins: 60,
     rewardAccessoryId: 'starlight_tiara',
@@ -1266,14 +1278,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 11,
     realmId: 'silverpelt_peak',
-    title: 'StarClan Grand Elixir',
-    zhTitle: '星族奇迹灵药',
-    gameType: 'match',
-    goalText: 'Match 14 Marigolds & 14 Feathers',
-    zhGoalText: '消除 14 朵金盏花与 14 片羽毛',
-    targetCount: 14,
-    secondaryTarget: 14,
-    moveLimit: 20,
+    title: 'StarClan Royal Clinic',
+    zhTitle: '星族皇家巫医馆',
+    gameType: 'clinic',
+    goalText: 'Cure 6 Clanmates with Master Herbs',
+    zhGoalText: '用大师草药治愈 6 位族猫',
+    targetCount: 6,
     speedScale: 1.15,
     rewardCoins: 65,
     rewardAccessoryId: 'crystal_wings',
@@ -1282,12 +1292,12 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 12,
     realmId: 'silverpelt_peak',
-    title: 'Crown of Silverpelt',
-    zhTitle: '银毛星冠终章',
-    gameType: 'catch',
-    goalText: 'Catch 22 Shooting Stars',
-    zhGoalText: '接住 22 颗流星',
-    targetCount: 22,
+    title: 'Crown of Silverpelt Pop',
+    zhTitle: '银毛星冠泡泡终章',
+    gameType: 'bubble',
+    goalText: 'Pop 28 Starlight Bubbles at Peak Speed',
+    zhGoalText: '戳破 28 个银毛星光泡泡',
+    targetCount: 20,
     speedScale: 1.22,
     rewardCoins: 80,
     rewardKitId: 'starlightkit',
@@ -1299,11 +1309,26 @@ function stripHtmlTags(text: string): string {
   return text.replace(/<\/?[^>]+(>|$)/g, '');
 }
 
+function formatMorphParts(morphStr?: string): string | undefined {
+  if (!morphStr) return undefined;
+  const parts = morphStr
+    .split('|')
+    .map((seg) => {
+      const colonIdx = seg.indexOf(':');
+      const body = colonIdx >= 0 ? seg.slice(colonIdx + 1).trim() : seg.trim();
+      const [piece, meaning] = body.split('=').map((s) => s.trim());
+      if (!piece) return '';
+      return meaning ? `${piece} (${meaning})` : piece;
+    })
+    .filter(Boolean);
+  return parts.length > 0 ? parts.join(' + ') : undefined;
+}
+
 const IREADY_EXTENDED_WORDS: AdventureWord[] = (() => {
   const existing = new Set(ADVENTURE_WORDS.map((w) => w.word.toLowerCase()));
   const filtered = IREADY_WORDS.filter((t) => !existing.has(t[0].toLowerCase()));
   return filtered.map((t, idx) => {
-    const [word, tier, def, , , , sentence, , cloze, syl, , spellRule, trick] = t;
+    const [word, tier, def, morphStr, , , sentence, , cloze, syl, , spellRule, trick] = t;
     const otherDefs = [
       filtered[(idx + 7) % filtered.length][2],
       filtered[(idx + 19) % filtered.length][2],
@@ -1330,15 +1355,27 @@ const IREADY_EXTENDED_WORDS: AdventureWord[] = (() => {
       distractorWords: otherWords,
       spellHint: spellRule,
       memoryTrick: trick,
+      wordParts: formatMorphParts(morphStr),
       levelId: tier === 1 ? 1 + (idx % 4) : tier === 2 ? 5 + (idx % 4) : 9 + (idx % 4),
     };
   });
+})();
+
+const ACADEMIC_DEDUPED_WORDS: AdventureWord[] = (() => {
+  const existing = new Set([
+    ...ADVENTURE_WORDS.map((w) => w.word.toLowerCase()),
+    ...IREADY_EXTENDED_WORDS.map((w) => w.word.toLowerCase()),
+  ]);
+  return IREADY_ACADEMIC_EXPANSION_WORDS.filter(
+    (w) => !existing.has(w.word.toLowerCase())
+  );
 })();
 
 const SPELLING_EXTRA_WORDS: AdventureWord[] = (() => {
   const existing = new Set([
     ...ADVENTURE_WORDS.map((w) => w.word.toLowerCase()),
     ...IREADY_EXTENDED_WORDS.map((w) => w.word.toLowerCase()),
+    ...ACADEMIC_DEDUPED_WORDS.map((w) => w.word.toLowerCase()),
   ]);
   const filtered = SPELLING_EXTRA.filter((t) => !existing.has(t[0].toLowerCase()));
   return filtered.map((t, idx) => {
@@ -1374,10 +1411,16 @@ const SPELLING_EXTRA_WORDS: AdventureWord[] = (() => {
   });
 })();
 
-export const ALL_GATE_WORDS: AdventureWord[] = [
-  ...ADVENTURE_WORDS,
+const PRIMARY_IREADY_POOL: AdventureWord[] = [
   ...IREADY_EXTENDED_WORDS,
+  ...ACADEMIC_DEDUPED_WORDS,
+];
+
+export const ALL_GATE_WORDS: AdventureWord[] = [
+  ...IREADY_EXTENDED_WORDS,
+  ...ACADEMIC_DEDUPED_WORDS,
   ...SPELLING_EXTRA_WORDS,
+  ...ADVENTURE_WORDS,
 ];
 
 function shuffleList<T>(items: T[]): T[] {
@@ -1396,10 +1439,9 @@ export function getWordsForLevel(level: AdventureLevel): AdventureWord[] {
 }
 
 /**
- * Picks `count` fresh, non-repeating words for a StarClan Word Gate.
- * Prioritizes unseen words from this level first, then unseen words across the
- * full 130+ Warrior Cats & i-Ready word pool so replaying Level 1 NEVER repeats
- * the same quiz set!
+ * Picks `count` fresh, non-repeating words aligned to i-Ready 540–600!
+ * Prioritizes unseen i-Ready Tier-1/2/3 academic vocabulary (535–605 scale score)
+ * across 315+ unique words, NEVER repeating learned words until every word is mastered.
  */
 export function pickFreshGateWords(
   level: AdventureLevel,
@@ -1419,28 +1461,29 @@ export function pickFreshGateWords(
     }
   };
 
-  // 1. Unseen words specifically crafted for this level
-  const unseenLevelWords = getWordsForLevel(level).filter((w) => !seenWordIds[w.id]);
-  takeFrom(unseenLevelWords);
-
-  // 2. Unseen words matching this realm/difficulty band from the full 130+ word pool
-  const unseenNearBand = shuffleList(
-    ALL_GATE_WORDS.filter(
-      (w) =>
-        !seenWordIds[w.id] &&
-        !chosenIds.has(w.id) &&
-        Math.abs(w.levelId - level.id) <= 3
+  // 1. Unseen authentic i-Ready 540–600 academic words near this level's tier
+  const unseenIReadyNear = shuffleList(
+    PRIMARY_IREADY_POOL.filter(
+      (w) => !seenWordIds[w.id] && Math.abs(w.levelId - level.id) <= 4
     )
   );
-  takeFrom(unseenNearBand);
+  takeFrom(unseenIReadyNear);
 
-  // 3. Any remaining unseen word from the entire 130+ pool
+  // 2. Any other unseen i-Ready 540–600 word or spelling word
+  const unseenIReadyAll = shuffleList(
+    [...PRIMARY_IREADY_POOL, ...SPELLING_EXTRA_WORDS].filter(
+      (w) => !seenWordIds[w.id] && !chosenIds.has(w.id)
+    )
+  );
+  takeFrom(unseenIReadyAll);
+
+  // 3. Any remaining unseen word across the entire 315+ word bank
   const unseenAny = shuffleList(
     ALL_GATE_WORDS.filter((w) => !seenWordIds[w.id] && !chosenIds.has(w.id))
   );
   takeFrom(unseenAny);
 
-  // 4. Only if all 130+ words have been mastered, reshuffle the entire pool
+  // 4. Only if all words have been completed, reshuffle cleanly
   if (chosen.length < count) {
     takeFrom(shuffleList(ALL_GATE_WORDS));
   }
@@ -1448,16 +1491,89 @@ export function pickFreshGateWords(
   return chosen;
 }
 
+export interface WarriorRankInfo {
+  title: string;
+  xp: number;
+  nextTitle: string | null;
+  nextXp: number;
+  pct: number;
+}
+
+export function getWarriorRank(
+  masteredWordsCount: number,
+  answeredSkillsCount: number,
+  clearedLevelsCount: number
+): WarriorRankInfo {
+  const xp = masteredWordsCount * 10 + answeredSkillsCount * 12 + clearedLevelsCount * 35;
+  const tiers = [
+    { title: 'Clan Kit', min: 0 },
+    { title: 'Clan Apprentice', min: 80 },
+    { title: 'Young Warrior', min: 240 },
+    { title: 'Senior Warrior', min: 520 },
+    { title: 'Clan Deputy', min: 900 },
+    { title: 'Clan Leader', min: 1450 },
+    { title: 'StarClan Legend', min: 2200 },
+  ];
+  let idx = 0;
+  for (let i = 0; i < tiers.length; i++) {
+    if (xp >= tiers[i].min) idx = i;
+  }
+  const current = tiers[idx];
+  const next = tiers[idx + 1] || null;
+  const pct = next
+    ? Math.min(100, Math.round(((xp - current.min) / (next.min - current.min)) * 100))
+    : 100;
+  return {
+    title: current.title,
+    xp,
+    nextTitle: next ? next.title : null,
+    nextXp: next ? next.min : current.min,
+    pct,
+  };
+}
+
+export function getTodayDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getDailyChallengeLevel(dateKey = getTodayDateKey()): AdventureLevel {
+  let hash = 0;
+  for (let i = 0; i < dateKey.length; i++) {
+    hash = (hash * 31 + dateKey.charCodeAt(i)) % 9973;
+  }
+  // Rotate across the 9 distinct mini-game levels (Levels 1..9)
+  return ADVENTURE_LEVELS[hash % 9];
+}
+
 export function getRealmById(id: string): RealmInfo {
   return REALMS.find((r) => r.id === id) || REALMS[0];
 }
 
-export function getGameTypeLabel(type: MiniGameType, lang: LangMode): string {
-  if (type === 'leap') {
-    return lang === 'bi' ? 'Forest Leap · 森林跳跃' : 'Forest Leap';
+export function getGameTypeLabel(type: MiniGameType, _lang: LangMode = 'en'): string {
+  switch (type) {
+    case 'leap':
+      return 'Trail & Cat Duels';
+    case 'match':
+      return 'Herb Match-3';
+    case 'catch':
+      return 'Starlight Catch';
+    case 'duel':
+      return 'Battle Arena';
+    case 'clinic':
+      return 'Healing Clinic';
+    case 'bubble':
+      return 'Firefly Pop';
+    case 'memory':
+      return 'Memory Flip';
+    case 'rhythm':
+      return 'Melody Stones';
+    case 'treasure':
+      return 'Treasure Hunt';
+    default:
+      return 'Warrior Game';
   }
-  if (type === 'match') {
-    return lang === 'bi' ? 'Herb Match-3 · 草药消消乐' : 'Herb Match-3';
-  }
-  return lang === 'bi' ? 'Starlight Catch · 星光捕梦' : 'Starlight Catch';
 }

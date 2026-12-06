@@ -1,5 +1,5 @@
 import { Clock, Lightbulb, RotateCcw } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdventureLevel, LangMode, RealmInfo } from '../../data/adventureData';
 import { playBattleSfx } from '../../utils/audioAndIcon';
 
@@ -264,7 +264,38 @@ export function HerbMatchGame({
   const [secondsLeft, setSecondsLeft] = useState(ROUND_SECONDS);
   const [status, setStatus] = useState<'playing' | 'won' | 'out_of_moves'>('playing');
 
+  const hasCompletedRef = useRef(false);
+  const timersRef = useRef<number[]>([]);
+
+  const clearTimers = useCallback(() => {
+    timersRef.current.forEach((t) => window.clearTimeout(t));
+    timersRef.current = [];
+  }, []);
+
+  const scheduleTimeout = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(fn, ms);
+    timersRef.current.push(id);
+  }, []);
+
+  const finishRound = useCallback(
+    (stars: number) => {
+      if (hasCompletedRef.current) return;
+      hasCompletedRef.current = true;
+      clearTimers();
+      setStatus('won');
+      playBattleSfx('victory');
+      scheduleTimeout(() => onGoalReached(stars), 800);
+    },
+    [clearTimers, onGoalReached, scheduleTimeout]
+  );
+
+  useEffect(() => {
+    return clearTimers;
+  }, [clearTimers]);
+
   const resetGame = useCallback(() => {
+    clearTimers();
+    hasCompletedRef.current = false;
     setBoard(createCleanBoard());
     setSelected(null);
     setPopping(new Set());
@@ -282,24 +313,22 @@ export function HerbMatchGame({
     setComboText('');
     setSecondsLeft(ROUND_SECONDS);
     setStatus('playing');
-  }, [maxMoves]);
+  }, [clearTimers, maxMoves]);
 
   // 1-minute round cap so short gameplay transitions into the ~3-minute Word Gate
   useEffect(() => {
     if (status !== 'playing') return;
     const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          setStatus('won');
-          playBattleSfx('victory');
-          setTimeout(() => onGoalReached(2), 800);
-          return 0;
-        }
-        return prev - 1;
-      });
+      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [status, onGoalReached]);
+  }, [status]);
+
+  useEffect(() => {
+    if (status === 'playing' && secondsLeft === 0) {
+      finishRound(2);
+    }
+  }, [status, secondsLeft, finishRound]);
 
   const resolveBoard = useCallback(
     (
@@ -308,6 +337,7 @@ export function HerbMatchGame({
       remainingMoves: number,
       cascadeStep = 1
     ) => {
+      if (hasCompletedRef.current) return;
       const matched = findMatches(initialBoard);
       if (matched.size === 0) {
         let finalBoard = initialBoard;
@@ -320,10 +350,8 @@ export function HerbMatchGame({
         const doneA = runningCounts[targetPair[0]] >= targetA;
         const doneB = runningCounts[targetPair[1]] >= targetB;
         if (doneA && doneB) {
-          setStatus('won');
-          playBattleSfx('victory');
           const stars = remainingMoves >= 5 ? 3 : remainingMoves >= 2 ? 2 : 1;
-          setTimeout(() => onGoalReached(stars), 850);
+          finishRound(stars);
         } else if (remainingMoves <= 0) {
           setStatus('out_of_moves');
           playBattleSfx('hurt');
@@ -349,7 +377,8 @@ export function HerbMatchGame({
       });
       setCounts(nextCounts);
 
-      setTimeout(() => {
+      scheduleTimeout(() => {
+        if (hasCompletedRef.current) return;
         // Drop tiles down
         const nextBoard: Cell[][] = Array.from({ length: GRID_SIZE }, () =>
           Array<Cell>(GRID_SIZE)
@@ -374,16 +403,16 @@ export function HerbMatchGame({
 
         setPopping(new Set());
         setBoard(nextBoard);
-        setTimeout(() => {
+        scheduleTimeout(() => {
           resolveBoard(nextBoard, nextCounts, remainingMoves, cascadeStep + 1);
         }, 170);
       }, 220);
     },
-    [lang, onGoalReached, targetA, targetB, targetPair]
+    [finishRound, lang, scheduleTimeout, targetA, targetB, targetPair]
   );
 
   const handleCellClick = (r: number, c: number) => {
-    if (busy || status !== 'playing') return;
+    if (busy || status !== 'playing' || hasCompletedRef.current) return;
     setHintKeys(new Set());
     setComboText('');
 
@@ -423,7 +452,7 @@ export function HerbMatchGame({
     setMovesLeft(nextMoves);
     setBoard(swapped);
 
-    setTimeout(() => {
+    scheduleTimeout(() => {
       resolveBoard(swapped, counts, nextMoves, 1);
     }, 140);
   };

@@ -1,4 +1,5 @@
 import { BASELINE_90 } from './baselineQuestions';
+import { IREADY_540_TO_600_SKILLS } from './iready540to600Bank';
 
 export type IReadySkillCategory =
   | 'word_transform'
@@ -7,7 +8,10 @@ export type IReadySkillCategory =
   | 'multiple_meaning'
   | 'shades_of_meaning'
   | 'homophones'
-  | 'syn_ant';
+  | 'syn_ant'
+  | 'context_clues'
+  | 'figurative'
+  | 'comprehension';
 
 export interface IReadySkillQuestion {
   id: string;
@@ -56,6 +60,18 @@ export const SKILL_CATEGORY_META: Record<
   syn_ant: {
     label: 'Synonyms & Antonyms',
     shortDesc: 'Matching words with the same or opposite meaning in context',
+  },
+  context_clues: {
+    label: 'Context Clues',
+    shortDesc: 'Decoding unfamiliar Tier-2 words from contrast, definition, and story clues',
+  },
+  figurative: {
+    label: 'Figurative Language',
+    shortDesc: 'Similes, metaphors, idioms, personification, and hyperbole in stories',
+  },
+  comprehension: {
+    label: 'Reading Comprehension',
+    shortDesc: 'Main idea, inference, cause & effect, character traits, and text structure',
   },
 };
 
@@ -1214,6 +1230,7 @@ const IMPORTED_SYN_ANT: IReadySkillQuestion[] = BASELINE_90.filter(
   });
 
 export const ALL_IREADY_SKILL_QUESTIONS: IReadySkillQuestion[] = [
+  ...IREADY_540_TO_600_SKILLS,
   ...CORE_IREADY_SKILLS,
   ...IMPORTED_SYN_ANT,
 ];
@@ -1288,10 +1305,41 @@ export function pickFreshGateSkills(
     }
   };
 
-  // Always include 1 word_transform (e.g. -ion verb->noun, -ness, -ly) when available
-  pickOne(pool.filter((q) => q.category === 'word_transform' && q.levelAffinity === levelId));
-  if (chosen.length === 0) {
-    pickOne(pool.filter((q) => q.category === 'word_transform'));
+  // Always guarantee an authentic i-Ready 540–600 balanced skill mix:
+  // 1) Reading Comprehension mini-passage, 2) Context Clues or Figurative Language,
+  // 3) Suffix / Prefix / Root morphology, 4) Another distinct skill domain!
+  pickOne(pool.filter((q) => q.category === 'comprehension' && q.levelAffinity === levelId));
+  if (!usedCategories.has('comprehension')) {
+    pickOne(pool.filter((q) => q.category === 'comprehension'));
+  }
+
+  pickOne(
+    pool.filter(
+      (q) =>
+        (q.category === 'context_clues' || q.category === 'figurative') &&
+        q.levelAffinity === levelId
+    )
+  );
+  if (!usedCategories.has('context_clues') && !usedCategories.has('figurative')) {
+    pickOne(
+      pool.filter((q) => q.category === 'context_clues' || q.category === 'figurative')
+    );
+  }
+
+  pickOne(
+    pool.filter(
+      (q) =>
+        (q.category === 'word_transform' || q.category === 'prefix' || q.category === 'roots') &&
+        q.levelAffinity === levelId
+    )
+  );
+  if (chosen.length < 3) {
+    pickOne(
+      pool.filter(
+        (q) =>
+          q.category === 'word_transform' || q.category === 'prefix' || q.category === 'roots'
+      )
+    );
   }
 
   // Next, pick unseen questions from distinct categories

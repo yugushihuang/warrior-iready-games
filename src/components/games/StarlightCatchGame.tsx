@@ -74,6 +74,27 @@ export function StarlightCatchGame({
     running: false,
   });
 
+  const hasCompletedRef = useRef(false);
+  const goalTimeoutRef = useRef<number | null>(null);
+
+  const finishRound = useCallback(
+    (stars: number) => {
+      if (hasCompletedRef.current) return;
+      hasCompletedRef.current = true;
+      stateRef.current.running = false;
+      setPhase('won');
+      playBattleSfx('victory');
+      goalTimeoutRef.current = window.setTimeout(() => onGoalReached(stars), 800);
+    },
+    [onGoalReached]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (goalTimeoutRef.current !== null) window.clearTimeout(goalTimeoutRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     const img = new Image();
     img.src = realm.image;
@@ -81,6 +102,11 @@ export function StarlightCatchGame({
   }, [realm.image]);
 
   const resetAndStart = useCallback(() => {
+    if (goalTimeoutRef.current !== null) {
+      window.clearTimeout(goalTimeoutRef.current);
+      goalTimeoutRef.current = null;
+    }
+    hasCompletedRef.current = false;
     stateRef.current = {
       catX: CANVAS_W / 2,
       targetX: CANVAS_W / 2,
@@ -106,24 +132,19 @@ export function StarlightCatchGame({
   useEffect(() => {
     if (phase !== 'playing') return;
     const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          const s = stateRef.current;
-          if (s.running) {
-            s.running = false;
-            playBattleSfx('victory');
-            setPhase('won');
-            const ratio = s.caught / Math.max(1, level.targetCount);
-            const stars = ratio >= 0.85 ? 3 : ratio >= 0.45 ? 2 : 1;
-            setTimeout(() => onGoalReached(stars), 800);
-          }
-          return 0;
-        }
-        return prev - 1;
-      });
+      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [phase, level.targetCount, onGoalReached]);
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase === 'playing' && secondsLeft === 0) {
+      const s = stateRef.current;
+      const ratio = s.caught / Math.max(1, level.targetCount);
+      const stars = ratio >= 0.85 ? 3 : ratio >= 0.45 ? 2 : 1;
+      finishRound(stars);
+    }
+  }, [phase, secondsLeft, level.targetCount, finishRound]);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -410,11 +431,8 @@ export function StarlightCatchGame({
               playBattleSfx('correct');
 
               if (s.caught >= level.targetCount) {
-                s.running = false;
-                playBattleSfx('victory');
-                setPhase('won');
                 const stars = s.hearts >= 4 ? 3 : s.hearts >= 2 ? 2 : 1;
-                setTimeout(() => onGoalReached(stars), 850);
+                finishRound(stars);
               }
             }
           } else if (it.y < CANVAS_H + 30) {
@@ -466,7 +484,7 @@ export function StarlightCatchGame({
 
     rafId = requestAnimationFrame(tickLoop);
     return () => cancelAnimationFrame(rafId);
-  }, [cat, equipped, level.speedScale, level.targetCount, onGoalReached, realm]);
+  }, [cat, equipped, finishRound, level.speedScale, level.targetCount, realm]);
 
   return (
     <div className="flex w-full flex-1 flex-col">
