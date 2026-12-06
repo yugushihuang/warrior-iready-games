@@ -7,7 +7,7 @@ import {
   Volume2,
   Wand2,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ALL_GATE_WORDS, AdventureProgress, AdventureWord } from '../data/adventureData';
 import {
   ALL_IREADY_SKILL_QUESTIONS,
@@ -16,6 +16,7 @@ import {
   IReadySkillQuestion,
   SKILL_CATEGORY_META,
 } from '../data/ireadySkillBank';
+import { computeAdaptiveProfile, MEMORY_STAGE_LABELS } from '../data/memoryEngine';
 import {
   playBattleSfx,
   speakText,
@@ -84,11 +85,20 @@ export function WordBookView({
   onSkillAnswered,
   onResolveMistake,
 }: WordBookViewProps) {
-  const { masteredWords, answeredSkillIds, missedWordIds, missedSkillIds } = progress;
+  const { masteredWords, wordMemory, answeredSkillIds, missedWordIds, missedSkillIds } = progress;
   const [section, setSection] = useState<'skills' | 'diary' | 'mistakes'>(initialSection);
+  const mistakeTimerRef = useRef<number | null>(null);
+
+  const adaptiveProfile = useMemo(
+    () => computeAdaptiveProfile(wordMemory, Object.keys(answeredSkillIds).length),
+    [wordMemory, answeredSkillIds]
+  );
 
   useEffect(() => {
     return () => {
+      if (mistakeTimerRef.current !== null) {
+        window.clearTimeout(mistakeTimerRef.current);
+      }
       stopSpeech();
     };
   }, []);
@@ -194,8 +204,11 @@ export function WordBookView({
 
     if (choice === correctAns) {
       playBattleSfx('victory');
-      setMistakeMsg('Conquered! +5 Star Coins earned and removed from your Mistake Den!');
-      window.setTimeout(() => {
+      setMistakeMsg('Conquered! +5 Star Coins earned!');
+      if (mistakeTimerRef.current !== null) {
+        window.clearTimeout(mistakeTimerRef.current);
+      }
+      mistakeTimerRef.current = window.setTimeout(() => {
         onResolveMistake?.(activeMistake.kind, activeMistake.id, 5);
         setMistakeChoice(null);
         setMistakeMsg('');
@@ -222,15 +235,34 @@ export function WordBookView({
           <h1 className="font-display text-2xl font-bold text-[#292130]">
             Warrior iReady Skill Book
           </h1>
-          <div className="mt-1 text-sm text-[#5d5368]">
-            <span className="font-num font-bold text-[#2c8a67]">
-              {Object.keys(answeredSkillIds).length}/{ALL_IREADY_SKILL_QUESTIONS.length}
-            </span>{' '}
-            Skills Mastered ·{' '}
-            <span className="font-num font-bold text-[#6d4c9c]">
-              {Object.keys(masteredWords).length}/{ALL_GATE_WORDS.length}
-            </span>{' '}
-            Words Learned
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#5d5368]">
+            <span>
+              Est. i-Ready Level:{' '}
+              <span className="font-num font-bold text-[#d94b75]">
+                {adaptiveProfile.estimatedIReadyScore}
+              </span>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <span className="font-num font-bold text-[#2c8a67]">
+                {adaptiveProfile.strongMasteredCount}
+              </span>{' '}
+              Long-Term Mastered
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <span className="font-num font-bold text-[#6d4c9c]">
+                {Object.keys(masteredWords).length}/{ALL_GATE_WORDS.length}
+              </span>{' '}
+              Words Learned
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <span className="font-num font-bold text-[#b4690e]">
+                {adaptiveProfile.dueReviewCount}
+              </span>{' '}
+              Ready to Review
+            </span>
           </div>
         </div>
 
@@ -652,7 +684,13 @@ export function WordBookView({
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
               {filteredWords.map((w) => {
+                const mem = wordMemory[w.id];
                 const isMastered = Boolean(masteredWords[w.id]);
+                const stageLabel = mem
+                  ? MEMORY_STAGE_LABELS[mem.stage] || 'Learning'
+                  : isMastered
+                    ? 'Familiar'
+                    : null;
                 return (
                   <div
                     key={w.id}
@@ -661,12 +699,21 @@ export function WordBookView({
                     <div>
                       <div className="flex items-center justify-between gap-2 text-xs text-[#7f748c]">
                         <span>
-                          Level {w.levelId} · <span className="font-num">{w.syllables}</span>
+                          Tier {w.levelId <= 4 ? '1 (540)' : w.levelId <= 8 ? '2 (570)' : '3 (600)'} ·{' '}
+                          <span className="font-num">{w.syllables}</span>
                         </span>
-                        {isMastered && (
-                          <span className="inline-flex items-center gap-1 font-semibold text-[#2c8a67]">
+                        {stageLabel && (
+                          <span
+                            className={`inline-flex items-center gap-1 font-semibold ${
+                              (mem?.stage ?? 2) >= 4
+                                ? 'text-[#2c8a67]'
+                                : mem?.stage === 0
+                                  ? 'text-[#d94b75]'
+                                  : 'text-[#6d4c9c]'
+                            }`}
+                          >
                             <CheckCircle2 className="h-3.5 w-3.5" />
-                            Mastered
+                            {stageLabel}
                           </span>
                         )}
                       </div>

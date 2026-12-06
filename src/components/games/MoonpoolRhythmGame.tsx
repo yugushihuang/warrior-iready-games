@@ -1,4 +1,4 @@
-import { Clock, Music, Sparkles } from 'lucide-react';
+import { Music, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdventureLevel, RealmInfo } from '../../data/adventureData';
 import { playBattleSfx } from '../../utils/audioAndIcon';
@@ -198,17 +198,6 @@ export function MoonpoolRhythmGame({
         </div>
 
         <div className="flex items-center gap-5">
-          <div
-            className={`flex items-center gap-1.5 text-sm font-semibold ${
-              secondsLeft <= 10 ? 'text-[#d94b75]' : 'text-[#5d5368]'
-            }`}
-          >
-            <Clock className="h-4 w-4" />
-            <span className="font-num text-base font-bold">
-              0:{String(secondsLeft).padStart(2, '0')}
-            </span>
-          </div>
-
           <div className="flex items-center gap-1.5 text-sm font-bold text-[#6d4c9c]">
             <Music className="h-4 w-4" />
             <span className="font-num text-base">

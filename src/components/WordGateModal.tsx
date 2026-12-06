@@ -18,12 +18,13 @@ import {
   AdventureProgress,
   AdventureWord,
   COMPANION_KITS,
-  pickFreshGateWords,
+  pickSmartGateWords,
 } from '../data/adventureData';
 import {
   IReadySkillQuestion,
   pickFreshGateSkills,
 } from '../data/ireadySkillBank';
+import { WordMemoryRecord } from '../data/memoryEngine';
 import { WarriorCat } from '../types';
 import {
   playBattleSfx,
@@ -41,8 +42,11 @@ interface WordGateModalProps {
   cat: WarriorCat;
   equipped: AdventureProgress['equippedAccessories'];
   seenWordIds: Record<string, boolean>;
+  wordMemory: Record<string, WordMemoryRecord>;
+  targetTier: 1 | 2 | 3;
   answeredSkillIds: Record<string, boolean>;
   onMarkLearned: (wordIds: string[], skillIds: string[]) => void;
+  onWordMemoryResult?: (wordId: string, wasFirstTryCorrect: boolean) => void;
   onRecordMistake?: (wordId?: string, skillId?: string) => void;
   onGatePassed: (
     wordIds: string[],
@@ -101,17 +105,20 @@ export function WordGateModal({
   cat,
   equipped,
   seenWordIds,
+  wordMemory,
+  targetTier,
   answeredSkillIds,
   onMarkLearned,
+  onWordMemoryResult,
   onRecordMistake,
   onGatePassed,
   onGoNextLevel,
   onGoStudio,
   onCloseToMap,
 }: WordGateModalProps) {
-  // Snapshot 4 brand-new unseen words & 4 brand-new unseen i-Ready skill questions on mount
-  const [words] = useState<AdventureWord[]>(() =>
-    pickFreshGateWords(level, seenWordIds, 4)
+  // Snapshot 4 smart words (blending Ebbinghaus forgetting-curve due reviews + adaptive new words)
+  const [{ words, reviewWordIds }] = useState(() =>
+    pickSmartGateWords(level, wordMemory, seenWordIds, targetTier, 4)
   );
   const [skills] = useState<IReadySkillQuestion[]>(() =>
     pickFreshGateSkills(level.id, answeredSkillIds, 4)
@@ -255,6 +262,10 @@ export function WordGateModal({
       setStreak((s) => s + 1);
       streakCoinsRef.current += bonusPerFirstTry;
       setStreakBonusCoins(streakCoinsRef.current);
+    }
+
+    if (solvedWordId) {
+      onWordMemoryResult?.(solvedWordId, firstTryOnCurrent);
     }
 
     if (solvedWordId || solvedSkillId) {
@@ -518,8 +529,16 @@ export function WordGateModal({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="text-xs font-medium text-[#7f748c]">
-                      New Word {studyIdx + 1} of {words.length} ·{' '}
-                      <span className="font-num">{currentStudyWord.syllables}</span>
+                      {reviewWordIds[currentStudyWord.id] ? (
+                        <span className="font-bold text-[#6d4c9c]">
+                          Review Word {studyIdx + 1} of {words.length}
+                        </span>
+                      ) : (
+                        <span>
+                          New Word {studyIdx + 1} of {words.length}
+                        </span>
+                      )}{' '}
+                      · <span className="font-num">{currentStudyWord.syllables}</span>
                     </div>
                     <div className="font-display mt-1 text-4xl font-bold tracking-tight text-[#292130]">
                       {currentStudyWord.word}

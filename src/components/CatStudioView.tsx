@@ -1,4 +1,4 @@
-import { Check, Lock, Sparkles } from 'lucide-react';
+import { Check, Home, Lock, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import {
   ACCESSORIES,
@@ -21,6 +21,7 @@ interface CatStudioViewProps {
   onBuyAccessory: (id: string, cost: number) => void;
   onSelectKit: (id: string | null) => void;
   onBuyKit: (id: string, cost: number) => void;
+  onOpenHouse?: () => void;
 }
 
 function CuteKitSvg({ kit }: { kit: CompanionKitItem }) {
@@ -47,6 +48,7 @@ export function CatStudioView({
   onBuyAccessory,
   onSelectKit,
   onBuyKit,
+  onOpenHouse,
 }: CatStudioViewProps) {
   const { lang } = progress;
   const [tab, setTab] = useState<'cats' | 'accessories' | 'kits'>('cats');
@@ -107,9 +109,20 @@ export function CatStudioView({
             <Sparkles className="h-4 w-4 text-[#c98617]" />
             <span>
               <span className="font-num text-[#c98617]">{progress.starCoins}</span>{' '}
-              {lang === 'bi' ? 'Star Coins · 星币' : 'Star Coins'}
+              Star Coins
             </span>
           </div>
+
+          {onOpenHouse && (
+            <button
+              type="button"
+              onClick={onOpenHouse}
+              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-[#e6dccf] bg-[#faf6f0] px-4 py-2.5 text-sm font-bold text-[#6d4c9c] transition-colors hover:border-[#6d4c9c]/50 hover:bg-[#f3ecff]"
+            >
+              <Home className="h-4 w-4" />
+              Visit {activeCat.name}’s Cat House
+            </button>
+          )}
         </div>
 
         {/* Right Wardrobe & Roster Selector */}

@@ -32,7 +32,10 @@ export type MiniGameType =
   | 'bubble'
   | 'memory'
   | 'rhythm'
-  | 'treasure';
+  | 'treasure'
+  | 'bake'
+  | 'constellation'
+  | 'flower';
 export type LangMode = 'en' | 'bi';
 
 export interface AdventureWord {
@@ -119,6 +122,7 @@ export interface AdventureProgress {
   completedLevels: Record<number, number>; // levelId -> stars (1..3)
   masteredWords: Record<string, boolean>;
   seenGateWordIds: Record<string, boolean>;
+  wordMemory: Record<string, import('./memoryEngine').WordMemoryRecord>;
   answeredSkillIds: Record<string, boolean>;
   missedWordIds: Record<string, boolean>;
   missedSkillIds: Record<string, boolean>;
@@ -127,6 +131,7 @@ export interface AdventureProgress {
   claimedRealmChests: string[];
   ownedAccessories: string[];
   ownedKits: string[];
+  catHouse: import('./catHouseData').CatHouseState;
   starCoins: number;
   lang: LangMode;
 }
@@ -1264,13 +1269,13 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 10,
     realmId: 'silverpelt_peak',
-    title: 'Silverpelt Grand Arena',
-    zhTitle: '银毛星峰决斗赛',
-    gameType: 'duel',
-    goalText: 'Win 3 Champion Duels Under Silverpelt',
-    zhGoalText: '在星河下赢得 3 场冠军决斗',
-    targetCount: 3,
-    speedScale: 1.2,
+    title: 'Honey-Berry Cat Bakery',
+    zhTitle: '蜂蜜浆果猫咪烘焙屋',
+    gameType: 'bake',
+    goalText: 'Decorate & Serve 4 Woodland Cakes for Clanmates',
+    zhGoalText: '为族猫装饰并送出 4 个森林蛋糕',
+    targetCount: 4,
+    speedScale: 1.1,
     rewardCoins: 60,
     rewardAccessoryId: 'starlight_tiara',
     wordIds: ['w_ancient', 'w_horizon', 'w_delight'],
@@ -1278,13 +1283,13 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 11,
     realmId: 'silverpelt_peak',
-    title: 'StarClan Royal Clinic',
-    zhTitle: '星族皇家巫医馆',
-    gameType: 'clinic',
-    goalText: 'Cure 6 Clanmates with Master Herbs',
-    zhGoalText: '用大师草药治愈 6 位族猫',
-    targetCount: 6,
-    speedScale: 1.15,
+    title: 'Silverpelt Star Connect',
+    zhTitle: '银毛星河连连星图',
+    gameType: 'constellation',
+    goalText: 'Connect Glowing Stars to Light 3 Constellations',
+    zhGoalText: '连结发光星辰点亮 3 幅星族星座',
+    targetCount: 3,
+    speedScale: 1.1,
     rewardCoins: 65,
     rewardAccessoryId: 'crystal_wings',
     wordIds: ['w_radiant', 'w_guardian', 'w_mystery'],
@@ -1292,13 +1297,13 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
   {
     id: 12,
     realmId: 'silverpelt_peak',
-    title: 'Crown of Silverpelt Pop',
-    zhTitle: '银毛星冠泡泡终章',
-    gameType: 'bubble',
-    goalText: 'Pop 28 Starlight Bubbles at Peak Speed',
-    zhGoalText: '戳破 28 个银毛星光泡泡',
-    targetCount: 20,
-    speedScale: 1.22,
+    title: 'Blossom Crown Loom',
+    zhTitle: '花冠编织工坊',
+    gameType: 'flower',
+    goalText: 'Weave 3 Magical Flower Crowns for Clan Leaders',
+    zhGoalText: '为族长编织 3 顶魔法花冠',
+    targetCount: 3,
+    speedScale: 1.15,
     rewardCoins: 80,
     rewardKitId: 'starlightkit',
     wordIds: ['w_triumph', 'w_kindness', 'w_starlight'],
@@ -1491,6 +1496,105 @@ export function pickFreshGateWords(
   return chosen;
 }
 
+export function pickSmartGateWords(
+  level: AdventureLevel,
+  wordMemory: Record<string, import('./memoryEngine').WordMemoryRecord>,
+  seenWordIds: Record<string, boolean>,
+  targetTier: 1 | 2 | 3,
+  count = 4,
+  now = Date.now()
+): { words: AdventureWord[]; reviewWordIds: Record<string, boolean> } {
+  const chosen: AdventureWord[] = [];
+  const chosenIds = new Set<string>();
+  const reviewWordIds: Record<string, boolean> = {};
+
+  const wordById = new Map<string, AdventureWord>();
+  for (const w of ALL_GATE_WORDS) {
+    wordById.set(w.id, w);
+  }
+
+  // 1. Ebbinghaus Forgetting-Curve Due Review (up to 2 words due right now or previously missed)
+  const dueEntries = Object.entries(wordMemory)
+    .filter(([, rec]) => rec.stage === 0 || rec.nextReviewAt <= now)
+    .sort((a, b) => {
+      if (a[1].stage !== b[1].stage) return a[1].stage - b[1].stage;
+      return a[1].nextReviewAt - b[1].nextReviewAt;
+    });
+
+  const maxReviewSlots = Math.min(2, Math.floor(count / 2));
+  for (const [id] of dueEntries) {
+    if (chosen.length >= maxReviewSlots) break;
+    const w = wordById.get(id);
+    if (w && !chosenIds.has(w.id)) {
+      chosen.push(w);
+      chosenIds.add(w.id);
+      reviewWordIds[w.id] = true;
+    }
+  }
+
+  const takeUnseenFrom = (pool: AdventureWord[]) => {
+    for (const w of pool) {
+      if (chosen.length >= count) break;
+      if (!chosenIds.has(w.id)) {
+        chosen.push(w);
+        chosenIds.add(w.id);
+      }
+    }
+  };
+
+  // Map adaptive targetTier (1|2|3) to levelId bands (1..4, 5..8, 9..12)
+  const tierMin = targetTier === 1 ? 1 : targetTier === 2 ? 5 : 9;
+  const tierMax = targetTier === 1 ? 4 : targetTier === 2 ? 8 : 12;
+
+  const isUntouched = (w: AdventureWord) => !wordMemory[w.id] && !seenWordIds[w.id];
+
+  // 2. Unseen i-Ready 540-600 words matching her current Adaptive Level Tier
+  const adaptiveTierPool = shuffleList(
+    PRIMARY_IREADY_POOL.filter(
+      (w) => isUntouched(w) && w.levelId >= tierMin && w.levelId <= tierMax
+    )
+  );
+  takeUnseenFrom(adaptiveTierPool);
+
+  // 3. Unseen i-Ready words near the current game level or any tier
+  const remainingUnseenPrimary = shuffleList(
+    [...PRIMARY_IREADY_POOL, ...SPELLING_EXTRA_WORDS].filter(
+      (w) => isUntouched(w) && !chosenIds.has(w.id)
+    )
+  );
+  takeUnseenFrom(remainingUnseenPrimary);
+
+  // 4. Any remaining unseen word across the full 350+ bank
+  const remainingUnseenAll = shuffleList(
+    ALL_GATE_WORDS.filter((w) => isUntouched(w) && !chosenIds.has(w.id))
+  );
+  takeUnseenFrom(remainingUnseenAll);
+
+  // 5. If every word in the 350+ bank has been seen, pick lowest-stage words needing reinforcement
+  if (chosen.length < count) {
+    const reinforcement = [...ALL_GATE_WORDS]
+      .filter((w) => !chosenIds.has(w.id))
+      .sort((a, b) => {
+        const ra = wordMemory[a.id];
+        const rb = wordMemory[b.id];
+        const sa = ra ? ra.stage : 0;
+        const sb = rb ? rb.stage : 0;
+        if (sa !== sb) return sa - sb;
+        return (ra?.nextReviewAt ?? 0) - (rb?.nextReviewAt ?? 0);
+      });
+    for (const w of reinforcement) {
+      if (chosen.length >= count) break;
+      chosen.push(w);
+      chosenIds.add(w.id);
+      reviewWordIds[w.id] = true;
+    }
+  }
+
+  // Fallback if level was needed for signature clarity
+  void level;
+  return { words: chosen, reviewWordIds };
+}
+
 export interface WarriorRankInfo {
   title: string;
   xp: number;
@@ -1545,8 +1649,8 @@ export function getDailyChallengeLevel(dateKey = getTodayDateKey()): AdventureLe
   for (let i = 0; i < dateKey.length; i++) {
     hash = (hash * 31 + dateKey.charCodeAt(i)) % 9973;
   }
-  // Rotate across the 9 distinct mini-game levels (Levels 1..9)
-  return ADVENTURE_LEVELS[hash % 9];
+  // Rotate across all 12 distinct mini-games!
+  return ADVENTURE_LEVELS[hash % ADVENTURE_LEVELS.length];
 }
 
 export function getRealmById(id: string): RealmInfo {
@@ -1573,6 +1677,12 @@ export function getGameTypeLabel(type: MiniGameType, _lang: LangMode = 'en'): st
       return 'Melody Stones';
     case 'treasure':
       return 'Treasure Hunt';
+    case 'bake':
+      return 'Cat Bakery';
+    case 'constellation':
+      return 'Star Connect';
+    case 'flower':
+      return 'Crown Loom';
     default:
       return 'Warrior Game';
   }

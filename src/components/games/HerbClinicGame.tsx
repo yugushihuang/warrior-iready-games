@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock, Heart, Sparkles, Trash2 } from 'lucide-react';
+import { CheckCircle2, Heart, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ADVENTURE_CATS,
@@ -183,17 +183,6 @@ export function HerbClinicGame({
         </div>
 
         <div className="flex items-center gap-5">
-          <div
-            className={`flex items-center gap-1.5 text-sm font-semibold ${
-              secondsLeft <= 10 ? 'text-[#d94b75]' : 'text-[#5d5368]'
-            }`}
-          >
-            <Clock className="h-4 w-4" />
-            <span className="font-num text-base font-bold">
-              0:{String(secondsLeft).padStart(2, '0')}
-            </span>
-          </div>
-
           <div className="flex items-center gap-1.5 text-sm font-bold text-[#2c8a67]">
             <Heart className="h-4 w-4 fill-current" />
             <span className="font-num text-base">
