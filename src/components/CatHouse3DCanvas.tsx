@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import pixarCatEatImg from '../assets/images/pixar_cat_eat_1796533536557.jpg';
-import pixarCatIdleImg from '../assets/images/pixar_cat_idle_1796533536949.jpg';
+import pixarCatIdleImg from '../assets/images/pixar_cat_hero_sit_1796599920459.jpg';
 import pixarCatPlayImg from '../assets/images/pixar_cat_play_1796533537767.jpg';
 import pixarCatSleepImg from '../assets/images/pixar_cat_sleep_1796533538895.jpg';
 import { AdventureProgress, CompanionKitItem } from '../data/adventureData';
@@ -427,7 +427,7 @@ function getProcessedSprite(
 ): HTMLCanvasElement | null {
   const img = rawPoseImages[pose];
   if (!img) return null;
-  const cacheKey = `v3:${pose}:${coatKey}`;
+  const cacheKey = `v4:${pose}:${coatKey}`;
   const cached = processedSpriteCache.get(cacheKey);
   if (cached) return cached;
   const built = buildTransparentPixarSprite(img, pose, coatKey, furHex, eyeHex, keepNaturalGinger);
@@ -1096,7 +1096,7 @@ export function CatHouse3DCanvas({
       sim.targetY = sceneCatSpot.y;
       sim.facing = 1;
     } else if (activeScene === 'den') {
-      sim.targetX = 0.52;
+      sim.targetX = 0.42;
       sim.targetY = 0.80;
     }
   }, [activeScene, sceneCatSpot]);
@@ -1657,8 +1657,77 @@ export function CatHouse3DCanvas({
         }
         ctx.drawImage(bgImg, dx, dy, dw, dh);
       } else {
-        ctx.fillStyle = '#f3e7d4';
+        ctx.fillStyle = '#2d211b';
         ctx.fillRect(0, 0, w, h);
+      }
+
+      // 1B. PIXAR VOLUMETRIC ARCHWAY SUNBEAMS & LANTERN GLOW (Den only)
+      if (isInDen) {
+        const beamPulse = 0.85 + Math.sin(t * 0.85) * 0.15;
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+
+        if (curThemeId === 'oak_den') {
+          // Warm golden forest god-rays streaming from the stone archway onto the cobblestones
+          const sunGrad = ctx.createRadialGradient(
+            w * 0.54,
+            h * 0.30,
+            10,
+            w * 0.44,
+            h * 0.62,
+            Math.max(w, h) * 0.62
+          );
+          sunGrad.addColorStop(0, `rgba(255, 236, 175, ${0.22 * beamPulse})`);
+          sunGrad.addColorStop(0.45, `rgba(255, 214, 130, ${0.11 * beamPulse})`);
+          sunGrad.addColorStop(1, 'rgba(255, 200, 110, 0)');
+          ctx.fillStyle = sunGrad;
+          ctx.fillRect(0, 0, w, h);
+
+          // Warm amber flicker halo around the right wall lantern sconce
+          const lanternPulse = 0.88 + Math.sin(t * 4.3) * 0.12;
+          const lanternGlow = ctx.createRadialGradient(
+            w * 0.825,
+            h * 0.41,
+            4,
+            w * 0.825,
+            h * 0.41,
+            Math.min(w, h) * 0.19
+          );
+          lanternGlow.addColorStop(0, `rgba(255, 210, 110, ${0.34 * lanternPulse})`);
+          lanternGlow.addColorStop(0.55, `rgba(255, 165, 65, ${0.14 * lanternPulse})`);
+          lanternGlow.addColorStop(1, 'rgba(255, 150, 50, 0)');
+          ctx.fillStyle = lanternGlow;
+          ctx.fillRect(0, 0, w, h);
+        } else if (curThemeId === 'blossom_den') {
+          const roseSun = ctx.createRadialGradient(
+            w * 0.50,
+            h * 0.34,
+            10,
+            w * 0.50,
+            h * 0.62,
+            Math.max(w, h) * 0.58
+          );
+          roseSun.addColorStop(0, `rgba(255, 224, 232, ${0.22 * beamPulse})`);
+          roseSun.addColorStop(0.5, `rgba(255, 205, 195, ${0.10 * beamPulse})`);
+          roseSun.addColorStop(1, 'rgba(255, 195, 210, 0)');
+          ctx.fillStyle = roseSun;
+          ctx.fillRect(0, 0, w, h);
+        } else if (curThemeId === 'starclan_den') {
+          const moonGlow = ctx.createRadialGradient(
+            w * 0.64,
+            h * 0.36,
+            10,
+            w * 0.56,
+            h * 0.64,
+            Math.max(w, h) * 0.56
+          );
+          moonGlow.addColorStop(0, `rgba(186, 220, 255, ${0.18 * beamPulse})`);
+          moonGlow.addColorStop(0.5, `rgba(165, 180, 252, ${0.09 * beamPulse})`);
+          moonGlow.addColorStop(1, 'rgba(130, 140, 240, 0)');
+          ctx.fillStyle = moonGlow;
+          ctx.fillRect(0, 0, w, h);
+        }
+        ctx.restore();
       }
 
       sim.propHitboxes = [];
@@ -1752,7 +1821,6 @@ export function CatHouse3DCanvas({
 
       sim.blinkTimer -= dt;
       if (sim.blinkTimer < -0.14) sim.blinkTimer = 2.8 + Math.random() * 2.6;
-      const isBlinking = sim.blinkTimer < 0;
 
       if (sim.yarn.active) {
         const yBall = sim.yarn;
@@ -1951,7 +2019,7 @@ export function CatHouse3DCanvas({
 
       // 4. Y-DEPTH SORTED FLOOR FURNITURE + PIXAR 3D CATS!
       sim.hitboxes = [];
-      const baseCatHeight = Math.min(260, Math.max(170, h * 0.50));
+      const baseCatHeight = Math.min(295, Math.max(190, h * 0.53));
 
       type DrawActor = { sortY: number; draw: () => void };
       const actors: DrawActor[] = [];
@@ -2230,13 +2298,25 @@ export function CatHouse3DCanvas({
           const shadowShrink = Math.max(0.72, 1 - liftY / 160);
 
           ctx.save();
-          ctx.fillStyle = 'rgba(36, 20, 10, 0.24)';
+          // Soft multi-layer Pixar cobblestone ambient occlusion + warm contact shadow
+          const outerRx = drawSize * (activePose === 'sleep' ? 0.42 : 0.36) * shadowShrink;
+          const outerRy = drawSize * 0.098 * shadowShrink;
+          const shGrad = ctx.createRadialGradient(mainX, mainY + 4, 4, mainX, mainY + 4, outerRx);
+          shGrad.addColorStop(0, 'rgba(28, 15, 8, 0.38)');
+          shGrad.addColorStop(0.55, 'rgba(36, 19, 10, 0.22)');
+          shGrad.addColorStop(1, 'rgba(36, 19, 10, 0)');
+          ctx.fillStyle = shGrad;
+          ctx.beginPath();
+          ctx.ellipse(mainX, mainY + 4, outerRx, outerRy, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = 'rgba(24, 12, 6, 0.26)';
           ctx.beginPath();
           ctx.ellipse(
             mainX,
-            mainY + 4,
-            drawSize * (activePose === 'sleep' ? 0.36 : 0.30) * shadowShrink,
-            drawSize * 0.08 * shadowShrink,
+            mainY + 2,
+            drawSize * (activePose === 'sleep' ? 0.26 : 0.22) * shadowShrink,
+            drawSize * 0.052 * shadowShrink,
             0,
             0,
             Math.PI * 2
@@ -2256,6 +2336,15 @@ export function CatHouse3DCanvas({
               drawBackAccessory(ctx, curEquipped.back, drawSize, drawSize, t);
             }
 
+            // Subtle Pixar film lighting harmonization so cat blends naturally into the sunlit arched den
+            if (isInDen && curThemeId === 'oak_den') {
+              ctx.filter = 'brightness(1.03) saturate(1.06) drop-shadow(0 6px 14px rgba(255, 200, 110, 0.22))';
+            } else if (isInDen && curThemeId === 'blossom_den') {
+              ctx.filter = 'brightness(1.04) saturate(1.04) drop-shadow(0 6px 14px rgba(255, 195, 215, 0.22))';
+            } else if (isInDen && curThemeId === 'starclan_den') {
+              ctx.filter = 'brightness(0.95) saturate(1.02) drop-shadow(0 6px 14px rgba(170, 195, 255, 0.26))';
+            }
+
             const bottomRatio =
               activePose === 'eat'
                 ? 0.87
@@ -2263,18 +2352,9 @@ export function CatHouse3DCanvas({
                   ? 0.88
                   : activePose === 'play'
                     ? 0.86
-                    : 0.935;
+                    : 0.915;
             ctx.drawImage(mainSprite, -drawSize * 0.5, -drawSize * bottomRatio, drawSize, drawSize);
-
-            if (activePose === 'idle' && isBlinking) {
-              ctx.fillStyle = curCat.id === 'brightheart' ? '#f8fafc' : curCat.fur;
-              ctx.globalAlpha = 0.88;
-              ctx.beginPath();
-              ctx.ellipse(drawSize * 0.025, -drawSize * 0.652, drawSize * 0.034, drawSize * 0.028, 0, 0, Math.PI * 2);
-              ctx.ellipse(drawSize * 0.142, -drawSize * 0.655, drawSize * 0.033, drawSize * 0.028, 0, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.globalAlpha = 1;
-            }
+            ctx.filter = 'none';
 
             drawFrontAccessories(ctx, curEquipped, drawSize, drawSize, activePose);
 

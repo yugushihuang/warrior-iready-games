@@ -134,6 +134,7 @@ export interface AdventureProgress {
   ownedAccessories: string[];
   ownedKits: string[];
   catHouse: import('./catHouseData').CatHouseState;
+  ownerProfile: import('./ownerAvatarData').OwnerProfile;
   starCoins: number;
   lang: LangMode;
   gameDifficulty?: GameDifficulty;

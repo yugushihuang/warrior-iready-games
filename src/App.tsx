@@ -16,6 +16,8 @@ import { StarConstellationGame } from './components/games/StarConstellationGame'
 import { StarlightCatchGame } from './components/games/StarlightCatchGame';
 import { TreasureHuntGame } from './components/games/TreasureHuntGame';
 import { DifficultyPickerModal } from './components/DifficultyPickerModal';
+import { OwnerAvatar } from './components/OwnerAvatar';
+import { OwnerShopCategory, OwnerWardrobeModal } from './components/OwnerWardrobeModal';
 import { WordBookView } from './components/WordBookView';
 import { WordGateModal } from './components/WordGateModal';
 import {
@@ -48,6 +50,17 @@ import {
   updateWordMemoryRecord,
   WordMemoryRecord,
 } from './data/memoryEngine';
+import {
+  DEFAULT_OWNER_PROFILE,
+  normalizeOwnerProfile,
+  OwnerAccessoryId,
+  OwnerBottomId,
+  OwnerHairColorId,
+  OwnerHairStyleId,
+  OwnerProfile,
+  OwnerSkinToneId,
+  OwnerTopId,
+} from './data/ownerAvatarData';
 import { stopSpeech } from './utils/audioAndIcon';
 
 const STORAGE_KEY = 'starclan_trail_adventure_v1';
@@ -74,6 +87,7 @@ const DEFAULT_PROGRESS: AdventureProgress = {
   ownedAccessories: [],
   ownedKits: [],
   catHouse: DEFAULT_CAT_HOUSE,
+  ownerProfile: DEFAULT_OWNER_PROFILE,
   starCoins: 35,
   lang: 'en',
   gameDifficulty: 'easy',
@@ -173,6 +187,7 @@ function loadProgress(): AdventureProgress {
         : [],
       ownedKits: Array.isArray(parsed.ownedKits) ? parsed.ownedKits : [],
       catHouse: mergedHouse,
+      ownerProfile: normalizeOwnerProfile(parsed.ownerProfile),
       lang: 'en',
       gameDifficulty:
         parsed.gameDifficulty === 'normal' || parsed.gameDifficulty === 'hard'
@@ -211,10 +226,19 @@ export default function App() {
   } | null>(null);
 
   const [denTimerNonce, setDenTimerNonce] = useState(0);
+  const [wardrobeOpen, setWardrobeOpen] = useState(false);
 
   // Silent 2-minute background timer while playing in Clan Den -> pops Word & Skill Gate!
   useEffect(() => {
-    if (activeTab !== 'house' || playingSession || pendingGate) return;
+    if (
+      activeTab !== 'house' ||
+      playingSession ||
+      pendingGate ||
+      wardrobeOpen ||
+      !progress.ownerProfile.initialized
+    ) {
+      return;
+    }
     const DEN_PLAY_LIMIT_MS = 120_000;
     const id = window.setTimeout(() => {
       const nextLvl =
@@ -227,7 +251,14 @@ export default function App() {
       });
     }, DEN_PLAY_LIMIT_MS);
     return () => window.clearTimeout(id);
-  }, [activeTab, playingSession, pendingGate, denTimerNonce]);
+  }, [
+    activeTab,
+    playingSession,
+    pendingGate,
+    wardrobeOpen,
+    progress.ownerProfile.initialized,
+    denTimerNonce,
+  ]);
 
   useEffect(() => {
     try {
@@ -808,11 +839,12 @@ export default function App() {
     setProgress((prev) => {
       if (prev.starCoins < action.cost) return prev;
       const existingLog = prev.catHouse.petCare.lifeLog || [];
+      const ownerName = prev.ownerProfile.name || 'Jessica';
       const logEntry: PetLifeLogEntry = {
         id: `outing-${action.id}-${Date.now()}`,
         emoji: action.emoji,
         title: `${sceneName}: ${action.label}`,
-        detail: `Jessica & ${catName} had fun together!`,
+        detail: `${ownerName} & ${catName} had fun together!`,
       };
       return {
         ...prev,
@@ -904,8 +936,139 @@ export default function App() {
         },
       };
     });
-    // Reset the silent 2-minute Den timer since Jessica just practiced reading in chat!
+    // Reset the silent 2-minute Den timer since player just practiced reading in chat!
     setDenTimerNonce((n) => n + 1);
+  };
+
+  // Owner Avatar & Fashion Boutique Handlers
+  const handleCompleteOnboarding = (
+    draft: Pick<
+      OwnerProfile,
+      'name' | 'hairStyle' | 'hairColor' | 'skinTone' | 'topId' | 'bottomId' | 'accessoryId'
+    >
+  ) => {
+    setProgress((prev) => ({
+      ...prev,
+      ownerProfile: normalizeOwnerProfile({
+        ...prev.ownerProfile,
+        ...draft,
+        initialized: true,
+        ownedHairStyles: Array.from(
+          new Set([...prev.ownerProfile.ownedHairStyles, draft.hairStyle])
+        ),
+        ownedHairColors: Array.from(
+          new Set([...prev.ownerProfile.ownedHairColors, draft.hairColor])
+        ),
+        ownedTops: Array.from(
+          new Set([...prev.ownerProfile.ownedTops, 'white_tee', 'black_tee', draft.topId])
+        ),
+        ownedBottoms: Array.from(
+          new Set([...prev.ownerProfile.ownedBottoms, 'denim_flare', draft.bottomId])
+        ),
+        ownedAccessories: Array.from(
+          new Set([...prev.ownerProfile.ownedAccessories, 'none', draft.accessoryId])
+        ),
+      }),
+    }));
+  };
+
+  const handleUpdateOwnerName = (name: string) => {
+    const clean = name.trim().slice(0, 18) || 'Jessica';
+    setProgress((prev) => ({
+      ...prev,
+      ownerProfile: {
+        ...prev.ownerProfile,
+        name: clean,
+      },
+    }));
+  };
+
+  const handleUpdateOwnerSkinTone = (skinTone: OwnerSkinToneId) => {
+    setProgress((prev) => ({
+      ...prev,
+      ownerProfile: {
+        ...prev.ownerProfile,
+        skinTone,
+      },
+    }));
+  };
+
+  const handleEquipOrBuyOwnerItem = (
+    category: OwnerShopCategory,
+    itemId: string,
+    cost: number
+  ) => {
+    setProgress((prev) => {
+      const p = prev.ownerProfile;
+      if (category === 'hairStyle') {
+        const id = itemId as OwnerHairStyleId;
+        const owned = p.ownedHairStyles.includes(id);
+        if (!owned && prev.starCoins < cost) return prev;
+        return {
+          ...prev,
+          starCoins: owned ? prev.starCoins : prev.starCoins - cost,
+          ownerProfile: {
+            ...p,
+            hairStyle: id,
+            ownedHairStyles: owned ? p.ownedHairStyles : [...p.ownedHairStyles, id],
+          },
+        };
+      }
+      if (category === 'hairColor') {
+        const id = itemId as OwnerHairColorId;
+        const owned = p.ownedHairColors.includes(id);
+        if (!owned && prev.starCoins < cost) return prev;
+        return {
+          ...prev,
+          starCoins: owned ? prev.starCoins : prev.starCoins - cost,
+          ownerProfile: {
+            ...p,
+            hairColor: id,
+            ownedHairColors: owned ? p.ownedHairColors : [...p.ownedHairColors, id],
+          },
+        };
+      }
+      if (category === 'top') {
+        const id = itemId as OwnerTopId;
+        const owned = p.ownedTops.includes(id);
+        if (!owned && prev.starCoins < cost) return prev;
+        return {
+          ...prev,
+          starCoins: owned ? prev.starCoins : prev.starCoins - cost,
+          ownerProfile: {
+            ...p,
+            topId: id,
+            ownedTops: owned ? p.ownedTops : [...p.ownedTops, id],
+          },
+        };
+      }
+      if (category === 'bottom') {
+        const id = itemId as OwnerBottomId;
+        const owned = p.ownedBottoms.includes(id);
+        if (!owned && prev.starCoins < cost) return prev;
+        return {
+          ...prev,
+          starCoins: owned ? prev.starCoins : prev.starCoins - cost,
+          ownerProfile: {
+            ...p,
+            bottomId: id,
+            ownedBottoms: owned ? p.ownedBottoms : [...p.ownedBottoms, id],
+          },
+        };
+      }
+      const id = itemId as OwnerAccessoryId;
+      const owned = p.ownedAccessories.includes(id);
+      if (!owned && prev.starCoins < cost) return prev;
+      return {
+        ...prev,
+        starCoins: owned ? prev.starCoins : prev.starCoins - cost,
+        ownerProfile: {
+          ...p,
+          accessoryId: id,
+          ownedAccessories: owned ? p.ownedAccessories : [...p.ownedAccessories, id],
+        },
+      };
+    });
   };
 
   const playingLevel = useMemo(() => {
@@ -1004,22 +1167,41 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Zone 3: Quiet Rank, Est. i-Ready Level & Star Coins */}
-          <div className="hidden shrink-0 items-center gap-3 text-sm md:flex">
-            <span className="font-semibold text-[#6d4c9c]">{warriorRank.title}</span>
-            <span aria-hidden="true" className="text-[#d6cbbd]">
+          {/* Zone 3: Quiet Rank, Star Coins & Clickable Owner Look Button */}
+          <div className="flex shrink-0 items-center gap-3 text-sm">
+            <span className="hidden font-semibold text-[#6d4c9c] lg:inline">
+              {warriorRank.title}
+            </span>
+            <span aria-hidden="true" className="hidden text-[#d6cbbd] lg:inline">
               ·
             </span>
-            <span className="font-num font-bold text-[#d94b75]">
+            <span className="font-num hidden font-bold text-[#d94b75] md:inline">
               Lv.{adaptiveProfile.estimatedIReadyScore}
             </span>
-            <span aria-hidden="true" className="text-[#d6cbbd]">
+            <span aria-hidden="true" className="hidden text-[#d6cbbd] md:inline">
               ·
             </span>
             <span className="inline-flex items-center gap-1 font-bold text-[#292130]">
               <Sparkles className="h-4 w-4 text-[#c98617]" />
               <span className="font-num">{progress.starCoins}</span>
             </span>
+            <button
+              type="button"
+              onClick={() => setWardrobeOpen(true)}
+              title="Customize Name, Hair & Outfits"
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-[#e6dccf] bg-white py-1 pr-3 pl-1 text-xs font-bold text-[#292130] shadow-xs transition-colors hover:border-[#d94b75] hover:bg-[#fff8fa]"
+            >
+              <span className="h-6 w-6 shrink-0 overflow-hidden rounded-full border border-[#f472b6] bg-[#fffdf9]">
+                <OwnerAvatar
+                  profile={progress.ownerProfile}
+                  variant="portrait"
+                  className="h-full w-full"
+                />
+              </span>
+              <span className="max-w-[92px] truncate">
+                {progress.ownerProfile.name || 'Jessica'}
+              </span>
+            </button>
           </div>
         </div>
       </header>
@@ -1157,6 +1339,7 @@ export default function App() {
             onOpenMistakeDen={() => navigateTab('words', 'mistakes')}
             onOpenHouse={() => navigateTab('house')}
             onOpenStudio={() => navigateTab('studio')}
+            onOpenWardrobe={() => setWardrobeOpen(true)}
           />
         ) : activeTab === 'house' ? (
           <CatHouseView
@@ -1181,6 +1364,7 @@ export default function App() {
             onRecordMistake={handleRecordMistake}
             onEarnBonusCoins={handleEarnBonusCoins}
             onOpenStudio={() => navigateTab('studio')}
+            onOpenWardrobe={() => setWardrobeOpen(true)}
           />
         ) : activeTab === 'studio' ? (
           <CatStudioView
@@ -1227,6 +1411,7 @@ export default function App() {
               })
             }
             onOpenHouse={() => navigateTab('house')}
+            onOpenWardrobe={() => setWardrobeOpen(true)}
           />
         ) : (
           <WordBookView
@@ -1271,6 +1456,33 @@ export default function App() {
           onGoNextLevel={handleGoNextLevel}
           onGoStudio={handleGoStudioFromGate}
           onCloseToMap={handleCloseToMap}
+        />
+      )}
+
+      {/* First-Visit Welcome Character Setup (Name + Starter Look) */}
+      {!progress.ownerProfile.initialized && (
+        <OwnerWardrobeModal
+          mode="onboarding"
+          profile={progress.ownerProfile}
+          starCoins={progress.starCoins}
+          activeCat={activeCat}
+          equippedCatAccessories={progress.equippedAccessories}
+          onCompleteOnboarding={handleCompleteOnboarding}
+        />
+      )}
+
+      {/* Paid Fashion Boutique & Hair Salon (Accessible Anytime!) */}
+      {progress.ownerProfile.initialized && wardrobeOpen && (
+        <OwnerWardrobeModal
+          mode="boutique"
+          profile={progress.ownerProfile}
+          starCoins={progress.starCoins}
+          activeCat={activeCat}
+          equippedCatAccessories={progress.equippedAccessories}
+          onUpdateName={handleUpdateOwnerName}
+          onUpdateSkinTone={handleUpdateOwnerSkinTone}
+          onEquipOrBuyItem={handleEquipOrBuyOwnerItem}
+          onClose={() => setWardrobeOpen(false)}
         />
       )}
     </div>

@@ -1,12 +1,12 @@
-import { CheckCircle2, MessageCircle, Sparkles, Volume2, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { BookOpen, CheckCircle2, MessageCircle, Sparkles, Volume2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_GATE_WORDS,
   AdventureProgress,
   AdventureWord,
   CAT_PORTRAIT_IMAGES,
 } from '../data/adventureData';
-import { DenSceneId, OWNER_JESSICA_IMG } from '../data/catHouseData';
+import { DenSceneId } from '../data/catHouseData';
 import { ALL_IREADY_SKILL_QUESTIONS, IReadySkillQuestion } from '../data/ireadySkillBank';
 import { WarriorCat } from '../types';
 import {
@@ -17,6 +17,7 @@ import {
   unlockSpeechOnGesture,
 } from '../utils/audioAndIcon';
 import { CatAvatar } from './CatAvatar';
+import { OwnerAvatar } from './OwnerAvatar';
 
 interface CatChatQuizModalProps {
   activeCat: WarriorCat;
@@ -72,21 +73,26 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
-function getSceneLead(sceneId: DenSceneId, catName: string, isBaby: boolean): string {
+function getSceneLead(
+  sceneId: DenSceneId,
+  catName: string,
+  isBaby: boolean,
+  ownerName: string
+): string {
   const who = isBaby ? 'squeaks' : 'purrs';
   if (sceneId === 'hospital') {
-    return `${catName} ${who}: "Jessica! The vet doctor wrote this tricky word on my checkup chart — can you help me read it?"`;
+    return `${catName} ${who}: "${ownerName}! The vet doctor wrote this tricky word on my checkup chart — can you help me read it?"`;
   }
   if (sceneId === 'shop') {
-    return `${catName} ${who}: "Ooh Jessica! Look at the label on this fancy cat food tin — what does this mean?"`;
+    return `${catName} ${who}: "Ooh ${ownerName}! Look at the label on this fancy cat food tin — what does this mean?"`;
   }
   if (sceneId === 'park') {
-    return `${catName} ${who}: "Jessica! A golden butterfly dropped a reading riddle under the cherry blossoms! Let’s solve it!"`;
+    return `${catName} ${who}: "${ownerName}! A golden butterfly dropped a reading riddle under the cherry blossoms! Let’s solve it!"`;
   }
   if (sceneId === 'spa') {
-    return `${catName} ${who}: "Splash! While my lavender bubbles warm up, can you teach me this sparkly word, Jessica?"`;
+    return `${catName} ${who}: "Splash! While my lavender bubbles warm up, can you teach me this sparkly word, ${ownerName}?"`;
   }
-  return `${catName} ${who}: "Jessica! I heard Spottedleaf use a big Warrior word today — can you help me figure it out?"`;
+  return `${catName} ${who}: "${ownerName}! I heard Spottedleaf use a big Warrior word today — can you help me figure it out?"`;
 }
 
 export function CatChatQuizModal({
@@ -98,14 +104,19 @@ export function CatChatQuizModal({
   onRecordMistake,
   onClose,
 }: CatChatQuizModalProps) {
+  const ownerName = progress.ownerProfile.name || 'Jessica';
   const [roundNonce, setRoundNonce] = useState(0);
   const [wrongAttempts, setWrongAttempts] = useState<string[]>([]);
   const [solved, setSolved] = useState(false);
+  const [readingLock, setReadingLock] = useState(true);
+  const [hintPause, setHintPause] = useState(false);
+  const readTimerRef = useRef<number | null>(null);
+  const hintTimerRef = useRef<number | null>(null);
 
   const question: ChatQuestion = useMemo(() => {
     // Alternate between i-Ready vocabulary and i-Ready reading/word-study skills!
     const pickWord = roundNonce % 2 === 0;
-    const catLead = getSceneLead(sceneId, activeCat.name, isBabyKitten);
+    const catLead = getSceneLead(sceneId, activeCat.name, isBabyKitten, ownerName);
 
     if (pickWord) {
       const unmastered = ALL_GATE_WORDS.filter((w) => !progress.masteredWords[w.id]);
@@ -167,8 +178,27 @@ export function CatChatQuizModal({
 
   const catPortrait = CAT_PORTRAIT_IMAGES[activeCat.id];
 
+  // Brief read-first moment when each question opens so kids read the cat's message before tapping
+  useEffect(() => {
+    if (readTimerRef.current !== null) window.clearTimeout(readTimerRef.current);
+    if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+    setHintPause(false);
+    setReadingLock(true);
+    readTimerRef.current = window.setTimeout(() => {
+      setReadingLock(false);
+    }, 1050);
+  }, [roundNonce]);
+
+  useEffect(() => {
+    return () => {
+      if (readTimerRef.current !== null) window.clearTimeout(readTimerRef.current);
+      if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+      stopSpeech();
+    };
+  }, []);
+
   const handleSelectOption = (option: string) => {
-    if (solved || wrongAttempts.includes(option)) return;
+    if (solved || readingLock || hintPause || wrongAttempts.includes(option)) return;
     if (option === question.correctAnswer) {
       playBattleSfx('victory');
       setSolved(true);
@@ -177,8 +207,8 @@ export function CatChatQuizModal({
         wordId: question.kind === 'word' ? question.id : undefined,
         skillId: question.kind === 'skill' ? question.id : undefined,
         wasFirstTry,
-        bondXp: wasFirstTry ? 20 : 14,
-        bonusCoins: wasFirstTry ? 8 : 5,
+        bondXp: wasFirstTry ? 25 : 10,
+        bonusCoins: wasFirstTry ? 10 : 3,
         summaryTitle:
           question.kind === 'word'
             ? `Taught ${activeCat.name} "${question.wordObj.word}"`
@@ -187,16 +217,17 @@ export function CatChatQuizModal({
     } else {
       playBattleSfx('hurt');
       setWrongAttempts((prev) => [...prev, option]);
+      setHintPause(true);
+      if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+      hintTimerRef.current = window.setTimeout(() => {
+        setHintPause(false);
+      }, 2000);
       onRecordMistake(
         question.kind === 'word' ? question.id : undefined,
         question.kind === 'skill' ? question.id : undefined
       );
     }
   };
-
-  useEffect(() => {
-    return () => stopSpeech();
-  }, []);
 
   const handleClose = () => {
     stopSpeech();
@@ -237,11 +268,10 @@ export function CatChatQuizModal({
           <div className="flex items-center gap-3.5 pr-10">
             <div className="flex shrink-0 -space-x-2">
               <div className="h-12 w-12 overflow-hidden rounded-full border-2 border-white bg-[#fffdf9] shadow-sm">
-                <img
-                  src={OWNER_JESSICA_IMG}
-                  alt="Jessica"
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover"
+                <OwnerAvatar
+                  profile={progress.ownerProfile}
+                  variant="portrait"
+                  className="h-full w-full"
                 />
               </div>
               <div className="h-12 w-12 overflow-hidden rounded-full border-2 border-white bg-white p-0.5 shadow-sm">
@@ -261,7 +291,9 @@ export function CatChatQuizModal({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-xs font-bold text-[#fde68a]">
                 <MessageCircle className="h-3.5 w-3.5" />
-                <span>Jessica &amp; {activeCat.name} Chat</span>
+                <span>
+                  {ownerName} &amp; {activeCat.name} Chat
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>{question.badge}</span>
               </div>
@@ -303,30 +335,44 @@ export function CatChatQuizModal({
             </p>
           </div>
 
-          {/* Gentle Cat Hint if wrong attempt */}
-          {wrongAttempts.length > 0 && !solved && (
-            <div className="mt-3 rounded-2xl border border-[#f59e0b]/40 bg-[#fffbeb] px-4 py-2.5 text-xs font-semibold text-[#92400e]">
-              🐾 {activeCat.name} whispers: “{question.hint}” Try another answer, Jessica!
+          {/* Gentle Read-First Indicator */}
+          {readingLock && !solved && (
+            <div className="mt-3 flex items-center gap-2 rounded-xl bg-[#f5f0ff] px-3.5 py-2 text-xs font-bold text-[#6d4c9c]">
+              <BookOpen className="h-4 w-4 shrink-0 animate-pulse" />
+              <span>Read {activeCat.name}’s question carefully first...</span>
             </div>
           )}
 
-          {/* Jessica's Reply Choices */}
+          {/* Gentle Cat Hint if wrong attempt */}
+          {wrongAttempts.length > 0 && !solved && (
+            <div className="mt-3 rounded-2xl border border-[#f59e0b]/40 bg-[#fffbeb] px-4 py-2.5 text-xs font-semibold text-[#92400e]">
+              🐾 {activeCat.name} whispers: “{question.hint}”
+              {hintPause
+                ? ' Read this clue first — choices unlock in a moment!'
+                : ` Try another answer, ${ownerName}!`}
+            </div>
+          )}
+
+          {/* Owner's Reply Choices */}
           <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {question.options.map((opt) => {
               const isWrong = wrongAttempts.includes(opt);
               const isRight = solved && opt === question.correctAnswer;
+              const isPaused = !solved && !isWrong && (readingLock || hintPause);
               return (
                 <button
                   key={opt}
                   type="button"
-                  disabled={solved || isWrong}
+                  disabled={solved || isWrong || readingLock || hintPause}
                   onClick={() => handleSelectOption(opt)}
                   className={`flex min-h-[52px] items-center justify-between gap-2 rounded-2xl border-2 px-4 py-3 text-left text-sm font-bold transition-all active:scale-[0.99] ${
                     isRight
                       ? 'border-[#2c8a67] bg-[#e6f5ee] text-[#175941]'
                       : isWrong
                         ? 'border-[#e6dccf] bg-[#f4ede3] text-[#9b8fa6] line-through opacity-65'
-                        : 'border-[#e6dccf] bg-white text-[#292130] hover:border-[#d94b75] hover:bg-[#fff8fa]'
+                        : isPaused
+                          ? 'cursor-wait border-[#ece3d6] bg-[#faf6f0] text-[#7f748c] opacity-70'
+                          : 'border-[#e6dccf] bg-white text-[#292130] hover:border-[#d94b75] hover:bg-[#fff8fa]'
                   }`}
                 >
                   <span className="leading-snug">{opt}</span>
@@ -343,7 +389,7 @@ export function CatChatQuizModal({
                 <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-[#2c8a67]" />
                 <div className="text-sm">
                   <div className="font-bold text-[#175941]">
-                    {activeCat.name}: “Purrrr! Thank you, Jessica! You’re the best teacher ever!”
+                    {activeCat.name}: “Purrrr! Thank you, {ownerName}! You’re the best teacher ever!”
                   </div>
                   <div className="mt-0.5 text-xs font-semibold text-[#217354]">
                     {question.kind === 'word'
@@ -351,8 +397,9 @@ export function CatChatQuizModal({
                       : question.skillObj.explanation}
                   </div>
                   <div className="mt-1.5 text-xs font-bold text-[#b4690e]">
-                    +{wrongAttempts.length === 0 ? 20 : 14} Growth XP · +
-                    {wrongAttempts.length === 0 ? 8 : 5} Star Coins!
+                    +{wrongAttempts.length === 0 ? 25 : 10} Growth XP · +
+                    {wrongAttempts.length === 0 ? 10 : 3} Star Coins
+                    {wrongAttempts.length === 0 ? ' (1st-Try Bonus!)' : '!'}
                   </div>
                 </div>
               </div>
@@ -363,7 +410,7 @@ export function CatChatQuizModal({
                   onClick={handleNextChat}
                   className="flex-1 whitespace-nowrap rounded-xl bg-[#2c8a67] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#227154]"
                 >
-                  Chat One More (+20 XP)
+                  Chat One More (+25 XP)
                 </button>
                 <button
                   type="button"

@@ -12,6 +12,7 @@ import { ClanName, WarriorCat } from '../types';
 import { playBattleSfx } from '../utils/audioAndIcon';
 import { CatAvatar } from './CatAvatar';
 import { DressedCatPortrait } from './DressedCatPortrait';
+import { OwnerAvatar } from './OwnerAvatar';
 
 interface CatStudioViewProps {
   progress: AdventureProgress;
@@ -22,6 +23,7 @@ interface CatStudioViewProps {
   onSelectKit: (id: string | null) => void;
   onBuyKit: (id: string, cost: number) => void;
   onOpenHouse?: () => void;
+  onOpenWardrobe?: () => void;
 }
 
 function CuteKitSvg({ kit }: { kit: CompanionKitItem }) {
@@ -49,8 +51,10 @@ export function CatStudioView({
   onSelectKit,
   onBuyKit,
   onOpenHouse,
+  onOpenWardrobe,
 }: CatStudioViewProps) {
   const { lang } = progress;
+  const ownerName = progress.ownerProfile.name || 'Jessica';
   const [tab, setTab] = useState<'cats' | 'accessories' | 'kits'>('cats');
   const [clanFilter, setClanFilter] = useState<'All' | ClanName>('All');
 
@@ -113,16 +117,34 @@ export function CatStudioView({
             </span>
           </div>
 
-          {onOpenHouse && (
-            <button
-              type="button"
-              onClick={onOpenHouse}
-              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-[#e6dccf] bg-[#faf6f0] px-4 py-2.5 text-sm font-bold text-[#6d4c9c] transition-colors hover:border-[#6d4c9c]/50 hover:bg-[#f3ecff]"
-            >
-              <Home className="h-4 w-4" />
-              Visit {activeCat.name}’s Cat House
-            </button>
-          )}
+          <div className="mt-4 flex flex-col gap-2">
+            {onOpenWardrobe && (
+              <button
+                type="button"
+                onClick={onOpenWardrobe}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-[#f472b6]/40 bg-[#fff5f7] px-4 py-2.5 text-sm font-bold text-[#d94b75] transition-colors hover:bg-[#ffe8ee]"
+              >
+                <span className="h-6 w-6 overflow-hidden rounded-full border border-[#f472b6] bg-white">
+                  <OwnerAvatar
+                    profile={progress.ownerProfile}
+                    variant="portrait"
+                    className="h-full w-full"
+                  />
+                </span>
+                Style {ownerName}’s Hair &amp; Outfits
+              </button>
+            )}
+            {onOpenHouse && (
+              <button
+                type="button"
+                onClick={onOpenHouse}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-[#e6dccf] bg-[#faf6f0] px-4 py-2.5 text-sm font-bold text-[#6d4c9c] transition-colors hover:border-[#6d4c9c]/50 hover:bg-[#f3ecff]"
+              >
+                <Home className="h-4 w-4" />
+                Visit {activeCat.name}’s Clan Den
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Right Wardrobe & Roster Selector */}

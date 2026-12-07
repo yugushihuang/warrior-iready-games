@@ -29,6 +29,7 @@ import { computeAdaptiveProfile } from '../data/memoryEngine';
 import { WarriorCat } from '../types';
 import { DressedCatPortrait } from './DressedCatPortrait';
 import { GameCardArt } from './GameCardArt';
+import { OwnerAvatar } from './OwnerAvatar';
 
 interface AdventureMapViewProps {
   progress: AdventureProgress;
@@ -38,6 +39,7 @@ interface AdventureMapViewProps {
   onOpenMistakeDen: () => void;
   onOpenHouse: () => void;
   onOpenStudio: () => void;
+  onOpenWardrobe?: () => void;
 }
 
 export function AdventureMapView({
@@ -48,7 +50,9 @@ export function AdventureMapView({
   onOpenMistakeDen,
   onOpenHouse,
   onOpenStudio,
+  onOpenWardrobe,
 }: AdventureMapViewProps) {
+  const ownerName = progress.ownerProfile.name || 'Jessica';
   // Suggest the first uncleared level in the Hero quick-play, while ALL 12 levels stay freely playable
   const nextRecommendedLevel =
     ADVENTURE_LEVELS.find((l) => !progress.completedLevels[l.id]) || ADVENTURE_LEVELS[0];
@@ -246,6 +250,22 @@ export function AdventureMapView({
                 <Home className="h-4 w-4" />
                 Clan Den
               </button>
+              {onOpenWardrobe && (
+                <button
+                  type="button"
+                  onClick={onOpenWardrobe}
+                  className="inline-flex items-center gap-2 whitespace-nowrap rounded-2xl border border-[#f472b6]/45 bg-white/90 py-2 pr-4 pl-2 text-sm font-bold text-[#d94b75] shadow-xs backdrop-blur-xs transition-colors hover:border-[#d94b75] hover:bg-white"
+                >
+                  <span className="h-8 w-8 overflow-hidden rounded-full border border-[#f472b6] bg-[#fffdf9]">
+                    <OwnerAvatar
+                      profile={progress.ownerProfile}
+                      variant="portrait"
+                      className="h-full w-full"
+                    />
+                  </span>
+                  <span>{ownerName}’s Look</span>
+                </button>
+              )}
             </div>
           </div>
 

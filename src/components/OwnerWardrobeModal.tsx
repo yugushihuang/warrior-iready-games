@@ -1,0 +1,959 @@
+import { Check, Eye, Lock, Palette, Scissors, Shirt, Sparkles, User, X } from 'lucide-react';
+import { useState } from 'react';
+import { AdventureProgress } from '../data/adventureData';
+import {
+  OWNER_ACCESSORIES,
+  OWNER_BOTTOMS,
+  OWNER_HAIR_COLORS,
+  OWNER_HAIR_STYLES,
+  OWNER_SKIN_TONES,
+  OWNER_TOPS,
+  OwnerAccessoryId,
+  OwnerBottomId,
+  OwnerHairColorId,
+  OwnerHairStyleId,
+  OwnerProfile,
+  OwnerSkinToneId,
+  OwnerTopId,
+} from '../data/ownerAvatarData';
+import { WarriorCat } from '../types';
+import { playBattleSfx } from '../utils/audioAndIcon';
+import { OWNER_BASE_ART } from '../utils/ownerAvatarCompositor';
+import { DressedCatPortrait } from './DressedCatPortrait';
+import { OwnerAvatar } from './OwnerAvatar';
+
+export type OwnerShopCategory = 'hairStyle' | 'hairColor' | 'top' | 'bottom' | 'accessory';
+
+interface OwnerWardrobeModalProps {
+  mode: 'onboarding' | 'boutique';
+  profile: OwnerProfile;
+  starCoins: number;
+  activeCat: WarriorCat;
+  equippedCatAccessories: AdventureProgress['equippedAccessories'];
+  onCompleteOnboarding?: (
+    draft: Pick<
+      OwnerProfile,
+      'name' | 'hairStyle' | 'hairColor' | 'skinTone' | 'topId' | 'bottomId' | 'accessoryId'
+    >
+  ) => void;
+  onUpdateName?: (name: string) => void;
+  onUpdateSkinTone?: (skinTone: OwnerSkinToneId) => void;
+  onEquipOrBuyItem?: (category: OwnerShopCategory, itemId: string, cost: number) => void;
+  onClose?: () => void;
+}
+
+const STARTER_TOP_IDS: OwnerTopId[] = ['white_tee', 'black_tee'];
+const STARTER_BOTTOM_IDS: OwnerBottomId[] = ['denim_flare'];
+
+function getHairPreviewArt(styleId: OwnerHairStyleId): string {
+  switch (styleId) {
+    case 'ponytail':
+      return OWNER_BASE_ART.cardigan_plaid;
+    case 'twin_buns':
+      return OWNER_BASE_ART.stripe_blackflare;
+    case 'long_straight':
+    case 'wavy_curls':
+      return OWNER_BASE_ART.hoodie_overalls;
+    case 'twin_braids':
+      return OWNER_BASE_ART.braids_sakura;
+    case 'bob_bangs':
+    default:
+      return OWNER_BASE_ART.white_flare;
+  }
+}
+
+export function OwnerWardrobeModal({
+  mode,
+  profile,
+  starCoins,
+  activeCat,
+  equippedCatAccessories,
+  onCompleteOnboarding,
+  onUpdateName,
+  onUpdateSkinTone,
+  onEquipOrBuyItem,
+  onClose,
+}: OwnerWardrobeModalProps) {
+  const isOnboarding = mode === 'onboarding';
+
+  // Local draft used during first-visit onboarding (free initial customization!)
+  const [draftName, setDraftName] = useState(profile.name || 'Jessica');
+  const [draftSkin, setDraftSkin] = useState<OwnerSkinToneId>(profile.skinTone);
+  const [draftHair, setDraftHair] = useState<OwnerHairStyleId>(profile.hairStyle);
+  const [draftHairColor, setDraftHairColor] = useState<OwnerHairColorId>(profile.hairColor);
+  const [draftTop, setDraftTop] = useState<OwnerTopId>(profile.topId);
+  const [draftBottom, setDraftBottom] = useState<OwnerBottomId>(profile.bottomId);
+  const [draftAccessory] = useState<OwnerAccessoryId>('none');
+
+  // Boutique tab state, name editor, and live try-on preview for locked items!
+  const [tab, setTab] = useState<'tops' | 'bottoms' | 'hair' | 'accessories'>('tops');
+  const [boutiqueName, setBoutiqueName] = useState(profile.name || 'Jessica');
+  const [tryOnOverride, setTryOnOverride] = useState<
+    Partial<
+      Pick<OwnerProfile, 'hairStyle' | 'hairColor' | 'topId' | 'bottomId' | 'accessoryId'>
+    >
+  >({});
+
+  const hasTryOn = Object.keys(tryOnOverride).length > 0;
+
+  const previewProfile = isOnboarding
+    ? {
+        name: draftName.trim() || 'Jessica',
+        skinTone: draftSkin,
+        hairStyle: draftHair,
+        hairColor: draftHairColor,
+        topId: draftTop,
+        bottomId: draftBottom,
+        accessoryId: draftAccessory,
+      }
+    : {
+        ...profile,
+        ...tryOnOverride,
+        name: boutiqueName.trim() || 'Jessica',
+      };
+
+  const handleFinishOnboarding = () => {
+    playBattleSfx('victory');
+    onCompleteOnboarding?.({
+      name: draftName.trim() || 'Jessica',
+      skinTone: draftSkin,
+      hairStyle: draftHair,
+      hairColor: draftHairColor,
+      topId: draftTop,
+      bottomId: draftBottom,
+      accessoryId: 'none',
+    });
+  };
+
+  const handleCommitBoutiqueName = () => {
+    const clean = boutiqueName.trim() || 'Jessica';
+    setBoutiqueName(clean);
+    if (clean !== profile.name) {
+      playBattleSfx('correct');
+      onUpdateName?.(clean);
+    }
+  };
+
+  const handleItemAction = (
+    category: OwnerShopCategory,
+    itemId: string,
+    cost: number,
+    owned: boolean
+  ) => {
+    if (!owned && starCoins < cost) return;
+    playBattleSfx(owned ? 'correct' : 'victory');
+    setTryOnOverride({});
+    onEquipOrBuyItem?.(category, itemId, owned ? 0 : cost);
+  };
+
+  return (
+    <div
+      onClick={isOnboarding ? undefined : onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1524]/70 p-3 backdrop-blur-xs sm:p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="owner-wardrobe-title"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-[#e6dccf] bg-[#faf6f0] text-[#292130] shadow-2xl"
+      >
+        {/* Top Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ece3d6] bg-white px-5 py-3.5 sm:px-6">
+          <div>
+            <div className="text-xs font-bold text-[#6d4c9c]">
+              {isOnboarding
+                ? 'Welcome to Warrior iReady Games · First-Time Character Setup'
+                : 'My Look & Fashion Boutique'}
+            </div>
+            <h2
+              id="owner-wardrobe-title"
+              className="font-display text-lg font-bold text-[#292130] sm:text-xl"
+            >
+              {isOnboarding
+                ? 'Choose Your Name & Starter Look!'
+                : `${previewProfile.name}’s Wardrobe & Hair Salon`}
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {!isOnboarding && (
+              <>
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#faf6f0] px-3 py-1.5 text-sm font-bold text-[#292130]">
+                  <Sparkles className="h-4 w-4 text-[#c98617]" />
+                  <span className="font-num">{starCoins}</span> Coins
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleCommitBoutiqueName();
+                    onClose?.();
+                  }}
+                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-[#292130] px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[#3f334a]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Done
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Main 2-Column Body */}
+        <div className="grid flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[320px_1fr] lg:overflow-hidden">
+          {/* Left Live Full-Body Dress-Up Stage */}
+          <div className="flex flex-col items-center justify-between border-b border-[#ece3d6] bg-gradient-to-b from-[#fffaf2] via-[#fdf3e7] to-[#f7e7d8] p-5 lg:border-r lg:border-b-0">
+            <div className="w-full text-center">
+              <div className="font-display text-xl font-bold text-[#292130]">
+                {previewProfile.name}
+              </div>
+              <div className="text-xs font-semibold text-[#6d4c9c]">
+                Best Friend of {activeCat.name}
+              </div>
+            </div>
+
+            {/* Full-Body Avatar + Active Warrior Cat standing together */}
+            <div className="relative my-2 flex w-full flex-col items-center">
+              {!isOnboarding && hasTryOn && (
+                <div className="mb-1 flex items-center gap-2 rounded-full border border-[#d94b75]/35 bg-[#fff5f7] px-3 py-1 text-[11px] font-bold text-[#be3b62]">
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>Trying On</span>
+                  <button
+                    type="button"
+                    onClick={() => setTryOnOverride({})}
+                    className="underline hover:text-[#292130]"
+                  >
+                    Reset
+                  </button>
+                </div>
+              )}
+              <div className="relative flex w-full items-end justify-center">
+                <div
+                  aria-hidden="true"
+                  className="absolute bottom-2 h-8 w-56 rounded-full bg-[#c9a882]/35 blur-xs"
+                />
+                <OwnerAvatar
+                  profile={previewProfile}
+                  variant="full"
+                  className="relative z-10 h-64 w-48 sm:h-72 sm:w-52"
+                />
+                <div className="relative z-10 -ml-10 mb-2">
+                  <DressedCatPortrait
+                    cat={activeCat}
+                    equipped={equippedCatAccessories}
+                    className="h-24 w-24"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Name Input Field */}
+            <div className="w-full rounded-2xl border border-[#e6dccf] bg-white p-3 shadow-xs">
+              <label
+                htmlFor="owner-name-input"
+                className="flex items-center gap-1.5 text-xs font-bold text-[#5d5368]"
+              >
+                <User className="h-3.5 w-3.5 text-[#d94b75]" />
+                Your Name (Default: Jessica)
+              </label>
+              <div className="mt-1.5 flex items-center gap-2">
+                <input
+                  id="owner-name-input"
+                  type="text"
+                  maxLength={18}
+                  value={isOnboarding ? draftName : boutiqueName}
+                  onChange={(e) => {
+                    if (isOnboarding) setDraftName(e.target.value);
+                    else setBoutiqueName(e.target.value);
+                  }}
+                  onBlur={isOnboarding ? undefined : handleCommitBoutiqueName}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !isOnboarding) {
+                      handleCommitBoutiqueName();
+                    }
+                  }}
+                  placeholder="Jessica"
+                  className="w-full rounded-xl border border-[#dfd3c3] bg-[#faf6f0] px-3 py-2 text-sm font-bold text-[#292130] focus:border-[#d94b75] focus:bg-white focus:outline-none"
+                />
+                {!isOnboarding && boutiqueName.trim() !== profile.name && (
+                  <button
+                    type="button"
+                    onClick={handleCommitBoutiqueName}
+                    className="shrink-0 whitespace-nowrap rounded-xl bg-[#2c8a67] px-3 py-2 text-xs font-bold text-white hover:bg-[#227154]"
+                  >
+                    Save
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Right Customizer / Boutique Panel */}
+          <div className="flex flex-col overflow-y-auto p-5 sm:p-6">
+            {isOnboarding ? (
+              <div className="flex flex-1 flex-col justify-between gap-5">
+                <div className="space-y-5">
+                  {/* 1. Skin Tone */}
+                  <div>
+                    <div className="text-xs font-bold text-[#6d4c9c]">1. Skin Tone</div>
+                    <div className="mt-2 flex flex-wrap gap-2.5">
+                      {OWNER_SKIN_TONES.map((tone) => {
+                        const selected = draftSkin === tone.id;
+                        return (
+                          <button
+                            key={tone.id}
+                            type="button"
+                            onClick={() => {
+                              playBattleSfx('correct');
+                              setDraftSkin(tone.id);
+                            }}
+                            className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                              selected
+                                ? 'border-[#d94b75] bg-[#fff5f7] text-[#292130]'
+                                : 'border-[#e6dccf] bg-white text-[#5d5368] hover:border-[#d94b75]/50'
+                            }`}
+                          >
+                            <span
+                              className="h-5 w-5 rounded-full border border-black/15"
+                              style={{ backgroundColor: tone.base }}
+                            />
+                            {tone.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 2. Starter Hairstyle (Free first choice!) */}
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#6d4c9c]">
+                        2. Starter Hairstyle (Free First Pick!)
+                      </span>
+                      <span className="text-[11px] font-medium text-[#7f748c]">
+                        Switching to new styles later costs Star Coins
+                      </span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {OWNER_HAIR_STYLES.map((style) => {
+                        const selected = draftHair === style.id;
+                        return (
+                          <button
+                            key={style.id}
+                            type="button"
+                            onClick={() => {
+                              playBattleSfx('correct');
+                              setDraftHair(style.id);
+                            }}
+                            className={`flex items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                              selected
+                                ? 'border-[#d94b75] bg-[#fff5f7]'
+                                : 'border-[#e6dccf] bg-white hover:border-[#d94b75]/50'
+                            }`}
+                          >
+                            <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[#e6dccf] bg-[#fffaf2]">
+                              <img
+                                src={getHairPreviewArt(style.id)}
+                                alt={style.name}
+                                className="h-full w-full object-cover object-[50%_12%] scale-[1.45]"
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1 text-xs font-bold text-[#292130]">
+                                <span className="truncate">{style.name}</span>
+                                {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[#d94b75]" />}
+                              </div>
+                              <div className="mt-0.5 line-clamp-1 text-[11px] text-[#6d6278]">
+                                {style.subtitle}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 3. Starter Hair Color */}
+                  <div>
+                    <div className="text-xs font-bold text-[#6d4c9c]">
+                      3. Starter Hair Color (Free First Pick!)
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {OWNER_HAIR_COLORS.map((hc) => {
+                        const selected = draftHairColor === hc.id;
+                        return (
+                          <button
+                            key={hc.id}
+                            type="button"
+                            onClick={() => {
+                              playBattleSfx('correct');
+                              setDraftHairColor(hc.id);
+                            }}
+                            className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                              selected
+                                ? 'border-[#d94b75] bg-[#fff5f7] text-[#292130]'
+                                : 'border-[#e6dccf] bg-white text-[#5d5368] hover:border-[#d94b75]/50'
+                            }`}
+                          >
+                            <span
+                              className="h-5 w-5 rounded-full border border-black/15"
+                              style={{ backgroundColor: hc.base }}
+                            />
+                            {hc.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 4. Free Basic Starter Outfit (White Tee / Black Tee + Basic Denim Flare Pants) */}
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#6d4c9c]">
+                        4. Starter Basics (Included Free!)
+                      </span>
+                      <span className="text-[11px] font-medium text-[#7f748c]">
+                        More sweaters, skirts &amp; flare pants in the Boutique!
+                      </span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                      {OWNER_TOPS.filter((t) => STARTER_TOP_IDS.includes(t.id)).map((top) => {
+                        const selected = draftTop === top.id;
+                        return (
+                          <button
+                            key={top.id}
+                            type="button"
+                            onClick={() => {
+                              playBattleSfx('correct');
+                              setDraftTop(top.id);
+                            }}
+                            className={`flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-colors ${
+                              selected
+                                ? 'border-[#d94b75] bg-[#fff5f7]'
+                                : 'border-[#e6dccf] bg-white hover:border-[#d94b75]/50'
+                            }`}
+                          >
+                            <span
+                              className="h-7 w-7 shrink-0 rounded-lg border border-black/15"
+                              style={{ backgroundColor: top.swatch }}
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-bold text-[#292130]">
+                                {top.name}
+                              </div>
+                              <div className="text-[11px] font-semibold text-[#2c8a67]">
+                                Free Basic
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+
+                      {OWNER_BOTTOMS.filter((b) => STARTER_BOTTOM_IDS.includes(b.id)).map(
+                        (bottom) => (
+                          <button
+                            key={bottom.id}
+                            type="button"
+                            onClick={() => setDraftBottom(bottom.id)}
+                            className="flex items-center gap-2.5 rounded-xl border border-[#2c8a67] bg-[#f4fbf7] p-2.5 text-left"
+                          >
+                            <span
+                              className="h-7 w-7 shrink-0 rounded-lg border border-black/15"
+                              style={{ backgroundColor: bottom.swatch }}
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-bold text-[#292130]">
+                                {bottom.name}
+                              </div>
+                              <div className="text-[11px] font-semibold text-[#2c8a67]">
+                                Free Basic Flare
+                              </div>
+                            </div>
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Start Adventure Primary CTA */}
+                <div className="border-t border-[#ece3d6] pt-4">
+                  <button
+                    type="button"
+                    onClick={handleFinishOnboarding}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#d94b75] px-6 py-3.5 text-base font-bold text-white shadow-sm transition-transform hover:bg-[#be3b62] active:scale-[0.99]"
+                  >
+                    <Sparkles className="h-5 w-5 text-[#fde68a]" />
+                    Start Adventure as {previewProfile.name}!
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* BOUTIQUE MODE: Full Wardrobe Shop & Hair Salon */
+              <div className="flex flex-1 flex-col">
+                {/* Boutique Category Tabs */}
+                <div className="mb-4 flex flex-wrap items-center gap-1 rounded-xl bg-[#efe7dc] p-1">
+                  {[
+                    { id: 'tops' as const, label: 'Tops & Tees', Icon: Shirt },
+                    { id: 'bottoms' as const, label: 'Flare Pants & Skirts', Icon: Palette },
+                    { id: 'hair' as const, label: 'Hair Salon', Icon: Scissors },
+                    { id: 'accessories' as const, label: 'Hair Accessories', Icon: Sparkles },
+                  ].map(({ id, label, Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setTab(id)}
+                      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-bold transition-colors sm:text-sm ${
+                        tab === id
+                          ? 'bg-white text-[#292130] shadow-xs'
+                          : 'text-[#5d5368] hover:text-[#292130]'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* TAB 1: TOPS */}
+                {tab === 'tops' && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {OWNER_TOPS.map((item) => {
+                      const owned = profile.ownedTops.includes(item.id);
+                      const active = profile.topId === item.id;
+                      const canAfford = starCoins >= item.cost;
+                      return (
+                        <div
+                          key={item.id}
+                          className={`flex flex-col justify-between rounded-2xl border p-3.5 transition-colors ${
+                            active
+                              ? 'border-[#d94b75] bg-[#fff5f7]'
+                              : 'border-[#e6dccf] bg-white'
+                          }`}
+                        >
+                          <div className="flex items-start gap-3">
+                            <div
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-black/10 shadow-xs"
+                              style={{
+                                background: `linear-gradient(135deg, ${item.swatch} 60%, ${item.accent} 100%)`,
+                              }}
+                            >
+                              <Shirt
+                                className="h-5 w-5"
+                                style={{
+                                  color:
+                                    item.swatch === '#23202a' || item.swatch === '#1f1d24'
+                                      ? '#ffffff'
+                                      : '#292130',
+                                }}
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <h3 className="font-display text-sm font-bold text-[#292130]">
+                                  {item.name}
+                                </h3>
+                                {item.cost === 0 && (
+                                  <span className="text-[11px] font-bold text-[#2c8a67]">
+                                    Basic
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-xs text-[#5d5368]">{item.description}</p>
+                            </div>
+                          </div>
+
+                          <div className="mt-3 flex items-center gap-2">
+                            {owned ? (
+                              <button
+                                type="button"
+                                disabled={active && !tryOnOverride.topId}
+                                onClick={() => handleItemAction('top', item.id, 0, true)}
+                                className={`inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
+                                  active && !tryOnOverride.topId
+                                    ? 'bg-[#e6f5ee] text-[#175941]'
+                                    : 'bg-[#292130] text-white hover:bg-[#3f334a]'
+                                }`}
+                              >
+                                {active && !tryOnOverride.topId && <Check className="h-3.5 w-3.5" />}
+                                {active && !tryOnOverride.topId ? 'Wearing' : 'Wear'}
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    playBattleSfx('correct');
+                                    setTryOnOverride((prev) => ({ ...prev, topId: item.id }));
+                                  }}
+                                  className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold transition-colors ${
+                                    tryOnOverride.topId === item.id
+                                      ? 'border-[#d94b75] bg-[#fff5f7] text-[#d94b75]'
+                                      : 'border-[#e6dccf] bg-[#faf6f0] text-[#5d5368] hover:border-[#d94b75]'
+                                  }`}
+                                >
+                                  <Eye className="h-3.5 w-3.5" />
+                                  Try
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!canAfford}
+                                  onClick={() => handleItemAction('top', item.id, item.cost, false)}
+                                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#d94b75] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#be3b62] disabled:bg-[#d6cbbd] disabled:text-[#7f748c]"
+                                >
+                                  {!canAfford && <Lock className="h-3.5 w-3.5" />}
+                                  Buy ({item.cost}c)
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* TAB 2: BOTTOMS (FLARE PANTS, SKIRTS, OVERALLS, JOGGERS) */}
+                {tab === 'bottoms' && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {OWNER_BOTTOMS.map((item) => {
+                      const owned = profile.ownedBottoms.includes(item.id);
+                      const active = profile.bottomId === item.id;
+                      const canAfford = starCoins >= item.cost;
+                      return (
+                        <div
+                          key={item.id}
+                          className={`flex flex-col justify-between rounded-2xl border p-3.5 transition-colors ${
+                            active
+                              ? 'border-[#d94b75] bg-[#fff5f7]'
+                              : 'border-[#e6dccf] bg-white'
+                          }`}
+                        >
+                          <div className="flex items-start gap-3">
+                            <div
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-black/10 shadow-xs"
+                              style={{
+                                background: `linear-gradient(135deg, ${item.swatch} 60%, ${item.accent} 100%)`,
+                              }}
+                            >
+                              <span className="text-[10px] font-bold text-white drop-shadow-xs">
+                                {item.tag}
+                              </span>
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <h3 className="font-display text-sm font-bold text-[#292130]">
+                                  {item.name}
+                                </h3>
+                                {item.cost === 0 && (
+                                  <span className="text-[11px] font-bold text-[#2c8a67]">
+                                    Basic
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-xs text-[#5d5368]">{item.description}</p>
+                            </div>
+                          </div>
+
+                          <div className="mt-3 flex items-center gap-2">
+                            {owned ? (
+                              <button
+                                type="button"
+                                disabled={active && !tryOnOverride.bottomId}
+                                onClick={() => handleItemAction('bottom', item.id, 0, true)}
+                                className={`inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
+                                  active && !tryOnOverride.bottomId
+                                    ? 'bg-[#e6f5ee] text-[#175941]'
+                                    : 'bg-[#292130] text-white hover:bg-[#3f334a]'
+                                }`}
+                              >
+                                {active && !tryOnOverride.bottomId && <Check className="h-3.5 w-3.5" />}
+                                {active && !tryOnOverride.bottomId ? 'Wearing' : 'Wear'}
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    playBattleSfx('correct');
+                                    setTryOnOverride((prev) => ({ ...prev, bottomId: item.id }));
+                                  }}
+                                  className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold transition-colors ${
+                                    tryOnOverride.bottomId === item.id
+                                      ? 'border-[#d94b75] bg-[#fff5f7] text-[#d94b75]'
+                                      : 'border-[#e6dccf] bg-[#faf6f0] text-[#5d5368] hover:border-[#d94b75]'
+                                  }`}
+                                >
+                                  <Eye className="h-3.5 w-3.5" />
+                                  Try
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!canAfford}
+                                  onClick={() =>
+                                    handleItemAction('bottom', item.id, item.cost, false)
+                                  }
+                                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#d94b75] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#be3b62] disabled:bg-[#d6cbbd] disabled:text-[#7f748c]"
+                                >
+                                  {!canAfford && <Lock className="h-3.5 w-3.5" />}
+                                  Buy ({item.cost}c)
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* TAB 3: HAIR SALON (HAIRSTYLES, HAIR COLORS, SKIN TONE) */}
+                {tab === 'hair' && (
+                  <div className="space-y-5">
+                    <div>
+                      <div className="text-xs font-bold text-[#6d4c9c]">Hairstyles</div>
+                      <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {OWNER_HAIR_STYLES.map((style) => {
+                          const owned = profile.ownedHairStyles.includes(style.id);
+                          const active = profile.hairStyle === style.id;
+                          const canAfford = starCoins >= style.cost;
+                          return (
+                            <div
+                              key={style.id}
+                              className={`flex flex-col justify-between rounded-2xl border p-3.5 ${
+                                active
+                                  ? 'border-[#d94b75] bg-[#fff5f7]'
+                                  : 'border-[#e6dccf] bg-white'
+                              }`}
+                            >
+                              <div className="flex items-start gap-3">
+                                <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full border border-[#e6dccf] bg-[#fffaf2]">
+                                  <img
+                                    src={getHairPreviewArt(style.id)}
+                                    alt={style.name}
+                                    className="h-full w-full object-cover object-[50%_12%] scale-[1.45]"
+                                  />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-display text-sm font-bold text-[#292130]">
+                                    {style.name}
+                                  </div>
+                                  <div className="mt-0.5 text-xs text-[#5d5368]">
+                                    {style.subtitle}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="mt-3 flex items-center gap-2">
+                                {owned ? (
+                                  <button
+                                    type="button"
+                                    disabled={active && !tryOnOverride.hairStyle}
+                                    onClick={() =>
+                                      handleItemAction('hairStyle', style.id, 0, true)
+                                    }
+                                    className={`inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold ${
+                                      active && !tryOnOverride.hairStyle
+                                        ? 'bg-[#e6f5ee] text-[#175941]'
+                                        : 'bg-[#292130] text-white hover:bg-[#3f334a]'
+                                    }`}
+                                  >
+                                    {active && !tryOnOverride.hairStyle && (
+                                      <Check className="h-3.5 w-3.5" />
+                                    )}
+                                    {active && !tryOnOverride.hairStyle ? 'Active Style' : 'Wear Style'}
+                                  </button>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        playBattleSfx('correct');
+                                        setTryOnOverride((prev) => ({
+                                          ...prev,
+                                          hairStyle: style.id,
+                                        }));
+                                      }}
+                                      className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold transition-colors ${
+                                        tryOnOverride.hairStyle === style.id
+                                          ? 'border-[#d94b75] bg-[#fff5f7] text-[#d94b75]'
+                                          : 'border-[#e6dccf] bg-[#faf6f0] text-[#5d5368] hover:border-[#d94b75]'
+                                      }`}
+                                    >
+                                      <Eye className="h-3.5 w-3.5" />
+                                      Try
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={!canAfford}
+                                      onClick={() =>
+                                        handleItemAction('hairStyle', style.id, style.cost, false)
+                                      }
+                                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#d94b75] px-3 py-2 text-xs font-bold text-white hover:bg-[#be3b62] disabled:bg-[#d6cbbd] disabled:text-[#7f748c]"
+                                    >
+                                      {!canAfford && <Lock className="h-3.5 w-3.5" />}
+                                      Style ({style.cost}c)
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-xs font-bold text-[#6d4c9c]">Hair Colors</div>
+                      <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                        {OWNER_HAIR_COLORS.map((hc) => {
+                          const owned = profile.ownedHairColors.includes(hc.id);
+                          const active = profile.hairColor === hc.id;
+                          const canAfford = starCoins >= hc.cost;
+                          return (
+                            <button
+                              key={hc.id}
+                              type="button"
+                              disabled={!owned && !canAfford}
+                              onClick={() =>
+                                handleItemAction('hairColor', hc.id, owned ? 0 : hc.cost, owned)
+                              }
+                              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition-colors disabled:opacity-55 ${
+                                active
+                                  ? 'border-[#d94b75] bg-[#fff5f7] text-[#292130]'
+                                  : 'border-[#e6dccf] bg-white text-[#292130] hover:border-[#d94b75]/50'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2 truncate">
+                                <span
+                                  className="h-5 w-5 shrink-0 rounded-full border border-black/15"
+                                  style={{ backgroundColor: hc.base }}
+                                />
+                                <span className="truncate">{hc.name}</span>
+                              </span>
+                              <span className="shrink-0 text-[11px] font-bold text-[#d94b75]">
+                                {active ? '✓' : owned ? 'Owned' : `${hc.cost}c`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-xs font-bold text-[#6d4c9c]">Skin Tone (Always Free)</div>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {OWNER_SKIN_TONES.map((tone) => {
+                          const active = profile.skinTone === tone.id;
+                          return (
+                            <button
+                              key={tone.id}
+                              type="button"
+                              onClick={() => {
+                                playBattleSfx('correct');
+                                onUpdateSkinTone?.(tone.id);
+                              }}
+                              className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${
+                                active
+                                  ? 'border-[#d94b75] bg-[#fff5f7] text-[#292130]'
+                                  : 'border-[#e6dccf] bg-white text-[#5d5368] hover:border-[#d94b75]/50'
+                              }`}
+                            >
+                              <span
+                                className="h-5 w-5 rounded-full border border-black/15"
+                                style={{ backgroundColor: tone.base }}
+                              />
+                              {tone.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB 4: HAIR ACCESSORIES */}
+                {tab === 'accessories' && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {OWNER_ACCESSORIES.map((acc) => {
+                      const owned = profile.ownedAccessories.includes(acc.id);
+                      const active = profile.accessoryId === acc.id;
+                      const canAfford = starCoins >= acc.cost;
+                      return (
+                        <div
+                          key={acc.id}
+                          className={`flex flex-col justify-between rounded-2xl border p-3.5 ${
+                            active
+                              ? 'border-[#d94b75] bg-[#fff5f7]'
+                              : 'border-[#e6dccf] bg-white'
+                          }`}
+                        >
+                          <div>
+                            <div className="font-display text-sm font-bold text-[#292130]">
+                              {acc.name}
+                            </div>
+                            <div className="mt-0.5 text-xs text-[#5d5368]">{acc.description}</div>
+                          </div>
+                          <div className="mt-3 flex items-center gap-2">
+                            {owned ? (
+                              <button
+                                type="button"
+                                disabled={active && !tryOnOverride.accessoryId}
+                                onClick={() => handleItemAction('accessory', acc.id, 0, true)}
+                                className={`inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold ${
+                                  active && !tryOnOverride.accessoryId
+                                    ? 'bg-[#e6f5ee] text-[#175941]'
+                                    : 'bg-[#292130] text-white hover:bg-[#3f334a]'
+                                }`}
+                              >
+                                {active && !tryOnOverride.accessoryId && (
+                                  <Check className="h-3.5 w-3.5" />
+                                )}
+                                {active && !tryOnOverride.accessoryId ? 'Wearing' : 'Wear'}
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    playBattleSfx('correct');
+                                    setTryOnOverride((prev) => ({
+                                      ...prev,
+                                      accessoryId: acc.id,
+                                    }));
+                                  }}
+                                  className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold transition-colors ${
+                                    tryOnOverride.accessoryId === acc.id
+                                      ? 'border-[#d94b75] bg-[#fff5f7] text-[#d94b75]'
+                                      : 'border-[#e6dccf] bg-[#faf6f0] text-[#5d5368] hover:border-[#d94b75]'
+                                  }`}
+                                >
+                                  <Eye className="h-3.5 w-3.5" />
+                                  Try
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!canAfford}
+                                  onClick={() =>
+                                    handleItemAction('accessory', acc.id, acc.cost, false)
+                                  }
+                                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#d94b75] px-3 py-2 text-xs font-bold text-white hover:bg-[#be3b62] disabled:bg-[#d6cbbd] disabled:text-[#7f748c]"
+                                >
+                                  {!canAfford && <Lock className="h-3.5 w-3.5" />}
+                                  Buy ({acc.cost}c)
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
