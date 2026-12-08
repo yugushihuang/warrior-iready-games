@@ -15,8 +15,10 @@ import {
   Palette,
   RotateCcw,
   Shirt,
+  SlidersHorizontal,
   Sparkles,
   Stethoscope,
+  Trophy,
   Users,
   Utensils,
   X,
@@ -52,6 +54,7 @@ import {
   PetFoodItem,
   PetLifeLogEntry,
 } from '../data/catHouseData';
+import { getPracticeModeLabel } from '../data/ireadyReadingBank';
 import { personalizeOwnerText } from '../data/ownerAvatarData';
 import { WarriorCat } from '../types';
 import { playBattleSfx } from '../utils/audioAndIcon';
@@ -94,6 +97,8 @@ interface CatHouseViewProps {
   onEarnBonusCoins?: (coins: number) => void;
   onOpenStudio: () => void;
   onOpenWardrobe: () => void;
+  onOpenReadingSetup?: () => void;
+  onStartLevelUpChallenge?: () => void;
 }
 
 type CravingKind = 'eat' | 'play' | 'brush' | 'nap';
@@ -184,8 +189,10 @@ export function CatHouseView({
   onEarnBonusCoins,
   onOpenStudio,
   onOpenWardrobe,
+  onOpenReadingSetup,
+  onStartLevelUpChallenge,
 }: CatHouseViewProps) {
-  const { catHouse, ownerProfile } = progress;
+  const { catHouse, ownerProfile, readingProfile } = progress;
   const ownerName = ownerProfile.name || 'Jessica';
   const { petCare } = catHouse;
   const activeTheme = getCatHouseTheme(catHouse.activeThemeId);
@@ -193,6 +200,10 @@ export function CatHouseView({
   const isBabyKitten = growth.current.id === 'kit';
   const seenStages = petCare.seenGrowthStages || [];
   const lifeLog = petCare.lifeLog || [];
+  const challengeReady = readingProfile.practicesSinceChallenge >= 2;
+  const isReadingChatMode =
+    readingProfile.practiceMode === 'informational' ||
+    readingProfile.practiceMode === 'literature';
 
   const activeKit = progress.activeKitId
     ? COMPANION_KITS.find((k) => k.id === progress.activeKitId) || null
@@ -699,6 +710,27 @@ export function CatHouseView({
               <Sparkles className="h-4 w-4 text-[#c98617]" />
               <span className="font-num">{progress.starCoins}</span>
             </span>
+            {onOpenReadingSetup && (
+              <button
+                type="button"
+                onClick={onOpenReadingSetup}
+                title={`Switch i-Ready Mode (${getPracticeModeLabel(readingProfile.practiceMode)})`}
+                className="hidden items-center gap-1 whitespace-nowrap rounded-full border border-[#1e7844]/35 bg-[#eefaf3] px-2.5 py-1 text-xs font-bold text-[#14532d] transition-colors hover:bg-[#dcfce7] md:inline-flex"
+              >
+                <SlidersHorizontal className="h-3 w-3" />
+                <span className="font-num">{readingProfile.ireadyScore}</span>
+              </button>
+            )}
+            {onStartLevelUpChallenge && challengeReady && (
+              <button
+                type="button"
+                onClick={onStartLevelUpChallenge}
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#c98617] px-2.5 py-1 text-xs font-bold text-white shadow-xs transition-transform hover:bg-[#a96e0e] active:scale-95"
+              >
+                <Trophy className="h-3.5 w-3.5 text-[#fde68a]" />
+                Level Up!
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -806,7 +838,7 @@ export function CatHouseView({
           >
             <MessageCircle className="h-4 w-4 shrink-0 text-[#6d4c9c]" />
             <span>
-              {activeCat.name} has a word question for {ownerName}!
+              {activeCat.name} has {isReadingChatMode ? 'an i-Ready reading riddle' : 'a word question'} for {ownerName}!
             </span>
             <span className="shrink-0 rounded-full bg-[#6d4c9c] px-3 py-1 text-xs font-bold text-white">
               Chat +20 XP
@@ -1854,6 +1886,7 @@ export function CatHouseView({
           progress={progress}
           onAnswerCorrect={handleChatAnswerCorrect}
           onRecordMistake={onRecordMistake}
+          onOpenModeSwitcher={onOpenReadingSetup}
           onClose={() => setChatModalOpen(false)}
         />
       )}

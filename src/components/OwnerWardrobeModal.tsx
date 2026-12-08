@@ -1,6 +1,28 @@
-import { Check, Eye, Lock, Palette, Scissors, Shirt, Sparkles, User, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Check,
+  Eye,
+  FileText,
+  Layers,
+  Lock,
+  Palette,
+  Scissors,
+  Shirt,
+  Sparkles,
+  Target,
+  User,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
 import { AdventureProgress } from '../data/adventureData';
+import {
+  DEFAULT_READING_PROFILE,
+  getScoreBandLabel,
+  LearningPracticeMode,
+  ReadingProfile,
+} from '../data/ireadyReadingBank';
 import {
   OWNER_ACCESSORIES,
   OWNER_BOTTOMS,
@@ -27,6 +49,7 @@ export type OwnerShopCategory = 'hairStyle' | 'hairColor' | 'top' | 'bottom' | '
 interface OwnerWardrobeModalProps {
   mode: 'onboarding' | 'boutique';
   profile: OwnerProfile;
+  readingProfile?: ReadingProfile;
   starCoins: number;
   activeCat: WarriorCat;
   equippedCatAccessories: AdventureProgress['equippedAccessories'];
@@ -34,7 +57,10 @@ interface OwnerWardrobeModalProps {
     draft: Pick<
       OwnerProfile,
       'name' | 'hairStyle' | 'hairColor' | 'skinTone' | 'topId' | 'bottomId' | 'accessoryId'
-    >
+    > & {
+      ireadyScore: number;
+      practiceMode: LearningPracticeMode;
+    }
   ) => void;
   onUpdateName?: (name: string) => void;
   onUpdateSkinTone?: (skinTone: OwnerSkinToneId) => void;
@@ -65,6 +91,7 @@ function getHairPreviewArt(styleId: OwnerHairStyleId): string {
 export function OwnerWardrobeModal({
   mode,
   profile,
+  readingProfile = DEFAULT_READING_PROFILE,
   starCoins,
   activeCat,
   equippedCatAccessories,
@@ -75,6 +102,13 @@ export function OwnerWardrobeModal({
   onClose,
 }: OwnerWardrobeModalProps) {
   const isOnboarding = mode === 'onboarding';
+
+  // 2-step onboarding: Step 1 = i-Ready Score & Practice Mode, Step 2 = Character Look
+  const [onboardingStep, setOnboardingStep] = useState<1 | 2>(1);
+  const [draftScore, setDraftScore] = useState<number>(readingProfile.ireadyScore || 510);
+  const [draftMode, setDraftMode] = useState<LearningPracticeMode>(
+    readingProfile.practiceMode || 'mixed'
+  );
 
   // Local draft used during first-visit onboarding (free initial customization!)
   const [draftName, setDraftName] = useState(profile.name || 'Jessica');
@@ -122,6 +156,8 @@ export function OwnerWardrobeModal({
       topId: draftTop,
       bottomId: draftBottom,
       accessoryId: 'none',
+      ireadyScore: draftScore,
+      practiceMode: draftMode,
     });
   };
 
@@ -163,7 +199,7 @@ export function OwnerWardrobeModal({
           <div>
             <div className="text-xs font-bold text-[#6d4c9c]">
               {isOnboarding
-                ? 'Welcome to Warrior iReady Games · First-Time Character Setup'
+                ? `Welcome to Warrior iReady Games · Step ${onboardingStep} of 2`
                 : 'My Look & Fashion Boutique'}
             </div>
             <h2
@@ -171,12 +207,40 @@ export function OwnerWardrobeModal({
               className="font-display text-lg font-bold text-[#292130] sm:text-xl"
             >
               {isOnboarding
-                ? 'Choose Your Name & Starter Look!'
+                ? onboardingStep === 1
+                  ? 'Set Your i-Ready Reading Score & Practice Mode!'
+                  : 'Choose Your Name & Starter Look!'
                 : `${previewProfile.name}’s Wardrobe & Hair Salon`}
             </h2>
           </div>
 
           <div className="flex items-center gap-3">
+            {isOnboarding && (
+              <div className="flex items-center gap-1.5 rounded-xl bg-[#efe7dc] p-1 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setOnboardingStep(1)}
+                  className={`rounded-lg px-2.5 py-1 transition-colors ${
+                    onboardingStep === 1
+                      ? 'bg-[#1e7844] text-white'
+                      : 'text-[#5d5368] hover:text-[#292130]'
+                  }`}
+                >
+                  1. i-Ready Goal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOnboardingStep(2)}
+                  className={`rounded-lg px-2.5 py-1 transition-colors ${
+                    onboardingStep === 2
+                      ? 'bg-[#d94b75] text-white'
+                      : 'text-[#5d5368] hover:text-[#292130]'
+                  }`}
+                >
+                  2. My Look
+                </button>
+              </div>
+            )}
             {!isOnboarding && (
               <>
                 <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#faf6f0] px-3 py-1.5 text-sm font-bold text-[#292130]">
@@ -290,7 +354,160 @@ export function OwnerWardrobeModal({
 
           {/* Right Customizer / Boutique Panel */}
           <div className="flex flex-col overflow-y-auto p-5 sm:p-6">
-            {isOnboarding ? (
+            {isOnboarding && onboardingStep === 1 ? (
+              <div className="flex flex-1 flex-col justify-between gap-5">
+                <div className="space-y-5">
+                  {/* Question 1: What is your current i-Ready Reading score? */}
+                  <div className="rounded-2xl border border-[#e6dccf] bg-white p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#1e7844]">
+                        <Target className="h-4 w-4" />
+                        1. What is your current i-Ready Reading Score?
+                      </div>
+                      <span className="font-num rounded-xl bg-[#e6f5ee] px-3 py-1 text-base font-bold text-[#14532d]">
+                        {draftScore} · {getScoreBandLabel(draftScore)}
+                      </span>
+                    </div>
+
+                    <div className="mt-3">
+                      <input
+                        type="range"
+                        min={420}
+                        max={640}
+                        step={5}
+                        value={draftScore}
+                        onChange={(e) => setDraftScore(Number(e.target.value))}
+                        aria-label="Current i-Ready Reading Score"
+                        className="h-2.5 w-full cursor-pointer accent-[#1e7844]"
+                      />
+                      <div className="mt-1 flex justify-between text-[11px] font-semibold text-[#7f748c]">
+                        <span>420 (Gr. 1–2)</span>
+                        <span>510 (Early Gr. 3)</span>
+                        <span>560+ (Gr. 4–5)</span>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {[
+                        { score: 465, label: '465', sub: 'Grade 1–2' },
+                        { score: 510, label: '510', sub: 'Early Gr. 3' },
+                        { score: 545, label: '545', sub: 'Mid–Late Gr. 3' },
+                        { score: 585, label: '585', sub: 'Grade 4–5' },
+                      ].map((p) => {
+                        const selected = Math.abs(draftScore - p.score) <= 10;
+                        return (
+                          <button
+                            key={p.score}
+                            type="button"
+                            onClick={() => {
+                              playBattleSfx('correct');
+                              setDraftScore(p.score);
+                            }}
+                            className={`rounded-xl border px-3 py-2 text-center transition-colors ${
+                              selected
+                                ? 'border-[#1e7844] bg-[#eefaf3] text-[#14532d]'
+                                : 'border-[#e6dccf] bg-[#faf6f0] text-[#5d5368] hover:border-[#1e7844]/50'
+                            }`}
+                          >
+                            <div className="font-num text-sm font-bold">{p.label}</div>
+                            <div className="text-[11px] font-medium">{p.sub}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Question 2: What do you want to practice? */}
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#6d4c9c]">
+                        2. What do you want to practice? (You can switch anytime!)
+                      </span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {[
+                        {
+                          id: 'informational' as const,
+                          title: 'Informational Text Reading',
+                          desc: '3-page real-world passages & “Tap ONE sentence” text evidence.',
+                          accent: '#1e7844',
+                          Icon: FileText,
+                        },
+                        {
+                          id: 'literature' as const,
+                          title: 'Literature Reading',
+                          desc: '3-page stories with character feelings, theme & evidence.',
+                          accent: '#6d4c9c',
+                          Icon: BookOpen,
+                        },
+                        {
+                          id: 'vocabulary' as const,
+                          title: 'Vocabulary & Word Power',
+                          desc: 'i-Ready words, spelling tiles, word parts & context clues.',
+                          accent: '#d94b75',
+                          Icon: Sparkles,
+                        },
+                        {
+                          id: 'mixed' as const,
+                          title: 'All i-Ready Mix',
+                          desc: 'Mixes Informational, Literature & Vocabulary across games and cat chats!',
+                          accent: '#b4690e',
+                          Icon: Layers,
+                        },
+                      ].map(({ id, title, desc, accent, Icon }) => {
+                        const selected = draftMode === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => {
+                              playBattleSfx('correct');
+                              setDraftMode(id);
+                            }}
+                            className={`flex items-start gap-3 rounded-2xl border-2 p-3.5 text-left transition-all ${
+                              selected
+                                ? 'border-[#1e7844] bg-[#eefaf3]'
+                                : 'border-[#e6dccf] bg-white hover:border-[#1e7844]/45'
+                            }`}
+                          >
+                            <div
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white"
+                              style={{ backgroundColor: accent }}
+                            >
+                              <Icon className="h-4.5 w-4.5" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1 text-xs font-bold text-[#292130]">
+                                <span>{title}</span>
+                                {selected && <Check className="h-4 w-4 shrink-0 text-[#1e7844]" />}
+                              </div>
+                              <p className="mt-0.5 text-[11px] leading-snug text-[#5d5368]">
+                                {desc}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Step 1 Next Button */}
+                <div className="border-t border-[#ece3d6] pt-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playBattleSfx('correct');
+                      setOnboardingStep(2);
+                    }}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1e7844] px-6 py-3.5 text-base font-bold text-white shadow-sm transition-transform hover:bg-[#166035] active:scale-[0.99]"
+                  >
+                    Next: Choose Your Name &amp; Look
+                    <ArrowRight className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+            ) : isOnboarding ? (
               <div className="flex flex-1 flex-col justify-between gap-5">
                 <div className="space-y-5">
                   {/* 1. Skin Tone */}
@@ -476,12 +693,20 @@ export function OwnerWardrobeModal({
                   </div>
                 </div>
 
-                {/* Start Adventure Primary CTA */}
-                <div className="border-t border-[#ece3d6] pt-4">
+                {/* Step 2 Back + Start Adventure Primary CTA */}
+                <div className="flex flex-wrap items-center gap-3 border-t border-[#ece3d6] pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setOnboardingStep(1)}
+                    className="inline-flex items-center gap-1.5 rounded-2xl border border-[#e6dccf] bg-white px-4 py-3.5 text-sm font-bold text-[#5d5368] hover:bg-[#f4ede3]"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    Back
+                  </button>
                   <button
                     type="button"
                     onClick={handleFinishOnboarding}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#d94b75] px-6 py-3.5 text-base font-bold text-white shadow-sm transition-transform hover:bg-[#be3b62] active:scale-[0.99]"
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-[#d94b75] px-6 py-3.5 text-base font-bold text-white shadow-sm transition-transform hover:bg-[#be3b62] active:scale-[0.99]"
                   >
                     <Sparkles className="h-5 w-5 text-[#fde68a]" />
                     Start Adventure as {previewProfile.name}!

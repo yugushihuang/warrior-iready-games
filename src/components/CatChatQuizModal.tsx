@@ -1,4 +1,14 @@
-import { BookOpen, CheckCircle2, MessageCircle, Sparkles, Volume2, X } from 'lucide-react';
+import {
+  BookOpen,
+  Check,
+  CheckCircle2,
+  Highlighter,
+  MessageCircle,
+  SlidersHorizontal,
+  Sparkles,
+  Volume2,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_GATE_WORDS,
@@ -7,6 +17,10 @@ import {
   CAT_PORTRAIT_IMAGES,
 } from '../data/adventureData';
 import { DenSceneId } from '../data/catHouseData';
+import {
+  MiniReadingChatItem,
+  pickMiniReadingChat,
+} from '../data/ireadyReadingBank';
 import { ALL_IREADY_SKILL_QUESTIONS, IReadySkillQuestion } from '../data/ireadySkillBank';
 import { WarriorCat } from '../types';
 import {
@@ -33,6 +47,7 @@ interface CatChatQuizModalProps {
     summaryTitle: string;
   }) => void;
   onRecordMistake: (wordId?: string, skillId?: string) => void;
+  onOpenModeSwitcher?: () => void;
   onClose: () => void;
 }
 
@@ -49,6 +64,7 @@ type ChatQuestion =
       options: string[];
       hint: string;
       speakPhrase: string;
+      explanation: string;
     }
   | {
       kind: 'skill';
@@ -62,6 +78,32 @@ type ChatQuestion =
       options: string[];
       hint: string;
       speakPhrase: string;
+      explanation: string;
+    }
+  | {
+      kind: 'reading_tap';
+      id: string;
+      readingItem: MiniReadingChatItem;
+      badge: string;
+      catLead: string;
+      prompt: string;
+      correctSentenceIndex: number;
+      hint: string;
+      speakPhrase: string;
+      explanation: string;
+    }
+  | {
+      kind: 'reading_choice';
+      id: string;
+      readingItem: MiniReadingChatItem;
+      badge: string;
+      catLead: string;
+      prompt: string;
+      correctAnswer: string;
+      options: string[];
+      hint: string;
+      speakPhrase: string;
+      explanation: string;
     };
 
 function shuffle<T>(arr: T[]): T[] {
@@ -77,9 +119,26 @@ function getSceneLead(
   sceneId: DenSceneId,
   catName: string,
   isBaby: boolean,
-  ownerName: string
+  ownerName: string,
+  isReadingMode: boolean
 ): string {
   const who = isBaby ? 'squeaks' : 'purrs';
+  if (isReadingMode) {
+    if (sceneId === 'hospital') {
+      return `${catName} ${who}: "${ownerName}! I found a short page in the vet waiting room — let’s read it together!"`;
+    }
+    if (sceneId === 'shop') {
+      return `${catName} ${who}: "${ownerName}! Look at this fun story card at the pet market — can you help me solve it?"`;
+    }
+    if (sceneId === 'park') {
+      return `${catName} ${who}: "${ownerName}! Let’s read a short i-Ready page under the cherry blossoms together!"`;
+    }
+    if (sceneId === 'spa') {
+      return `${catName} ${who}: "Splash! While my lavender bubbles warm up, read this quick story with me, ${ownerName}!"`;
+    }
+    return `${catName} ${who}: "${ownerName}! I brought a short i-Ready reading page to our Clan Den — can you find the answer?"`;
+  }
+
   if (sceneId === 'hospital') {
     return `${catName} ${who}: "${ownerName}! The vet doctor wrote this tricky word on my checkup chart — can you help me read it?"`;
   }
@@ -102,11 +161,17 @@ export function CatChatQuizModal({
   progress,
   onAnswerCorrect,
   onRecordMistake,
+  onOpenModeSwitcher,
   onClose,
 }: CatChatQuizModalProps) {
   const ownerName = progress.ownerProfile.name || 'Jessica';
+  const practiceMode = progress.readingProfile.practiceMode;
+  const ireadyScore = progress.readingProfile.ireadyScore;
+
   const [roundNonce, setRoundNonce] = useState(0);
   const [wrongAttempts, setWrongAttempts] = useState<string[]>([]);
+  const [wrongSentences, setWrongSentences] = useState<number[]>([]);
+  const [selectedSentenceIdx, setSelectedSentenceIdx] = useState<number | null>(null);
   const [solved, setSolved] = useState(false);
   const [readingLock, setReadingLock] = useState(true);
   const [hintPause, setHintPause] = useState(false);
@@ -114,11 +179,63 @@ export function CatChatQuizModal({
   const hintTimerRef = useRef<number | null>(null);
 
   const question: ChatQuestion = useMemo(() => {
-    // Alternate between i-Ready vocabulary and i-Ready reading/word-study skills!
-    const pickWord = roundNonce % 2 === 0;
-    const catLead = getSceneLead(sceneId, activeCat.name, isBabyKitten, ownerName);
+    // Choose question type matching user's active i-Ready Practice Mode!
+    let targetType: 'informational' | 'literature' | 'word' | 'skill';
+    if (practiceMode === 'informational') {
+      targetType = 'informational';
+    } else if (practiceMode === 'literature') {
+      targetType = 'literature';
+    } else if (practiceMode === 'vocabulary') {
+      targetType = roundNonce % 2 === 0 ? 'word' : 'skill';
+    } else {
+      // 'mixed': rotate Informational -> Literature -> Word -> Skill
+      const cycle: ('informational' | 'literature' | 'word' | 'skill')[] = [
+        'informational',
+        'literature',
+        'word',
+        'skill',
+      ];
+      targetType = cycle[roundNonce % cycle.length];
+    }
 
-    if (pickWord) {
+    const isReading = targetType === 'informational' || targetType === 'literature';
+    const catLead = getSceneLead(sceneId, activeCat.name, isBabyKitten, ownerName, isReading);
+
+    if (targetType === 'informational' || targetType === 'literature') {
+      const item = pickMiniReadingChat(targetType, ireadyScore, roundNonce);
+      const passageText = item.sentences.join(' ');
+      if (item.kind === 'tap_sentence') {
+        return {
+          kind: 'reading_tap',
+          id: item.id,
+          readingItem: item,
+          badge: item.badge,
+          catLead,
+          prompt: item.prompt,
+          correctSentenceIndex: item.correctSentenceIndex ?? 0,
+          hint: item.hint,
+          speakPhrase: `${item.title}. ${passageText} ${item.prompt}`,
+          explanation: item.explanation,
+        };
+      }
+      const opts = item.options || ['', '', '', ''];
+      const correctAns = opts[item.correctOptionIndex ?? 0];
+      return {
+        kind: 'reading_choice',
+        id: item.id,
+        readingItem: item,
+        badge: item.badge,
+        catLead,
+        prompt: item.prompt,
+        correctAnswer: correctAns,
+        options: shuffle([...opts]),
+        hint: item.hint,
+        speakPhrase: `${item.title}. ${passageText} ${item.prompt}`,
+        explanation: item.explanation,
+      };
+    }
+
+    if (targetType === 'word') {
       const unmastered = ALL_GATE_WORDS.filter((w) => !progress.masteredWords[w.id]);
       const pool = unmastered.length > 0 ? unmastered : ALL_GATE_WORDS;
       const wordObj = pool[Math.floor(Math.random() * pool.length)];
@@ -137,6 +254,7 @@ export function CatChatQuizModal({
           options: shuffle([wordObj.word, ...wordObj.distractorWords]),
           hint: `Hint: ${wordObj.kidDef}. (${wordObj.memoryTrick})`,
           speakPhrase: `${wordObj.storyFull}`,
+          explanation: wordObj.memoryTrick,
         };
       }
 
@@ -152,6 +270,7 @@ export function CatChatQuizModal({
         options: shuffle([wordObj.kidDef, ...wordObj.distractorDefs]),
         hint: `Memory Trick: ${wordObj.memoryTrick}`,
         speakPhrase: `${wordObj.word}. ${wordObj.storyFull}`,
+        explanation: wordObj.memoryTrick,
       };
     }
 
@@ -172,22 +291,27 @@ export function CatChatQuizModal({
       options: shuffle([skillObj.correctAnswer, ...skillObj.distractors]),
       hint: `${skillObj.ruleTitle}: ${skillObj.ruleSummary}`,
       speakPhrase: `${stripHtml(skillObj.prompt)} ${skillObj.sentence ? stripHtml(skillObj.sentence) : ''}`,
+      explanation: skillObj.explanation,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roundNonce, sceneId, activeCat.id, isBabyKitten]);
+  }, [roundNonce, sceneId, activeCat.id, isBabyKitten, practiceMode, ireadyScore]);
 
   const catPortrait = CAT_PORTRAIT_IMAGES[activeCat.id];
 
-  // Brief read-first moment when each question opens so kids read the cat's message before tapping
+  // Brief read-first moment when each question opens so kids read before tapping
   useEffect(() => {
     if (readTimerRef.current !== null) window.clearTimeout(readTimerRef.current);
     if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
     setHintPause(false);
     setReadingLock(true);
+    setSelectedSentenceIdx(null);
+    setWrongAttempts([]);
+    setWrongSentences([]);
+    setSolved(false);
     readTimerRef.current = window.setTimeout(() => {
       setReadingLock(false);
-    }, 1050);
-  }, [roundNonce]);
+    }, 1150);
+  }, [roundNonce, practiceMode]);
 
   useEffect(() => {
     return () => {
@@ -197,8 +321,24 @@ export function CatChatQuizModal({
     };
   }, []);
 
+  const triggerHintPause = () => {
+    setHintPause(true);
+    if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = window.setTimeout(() => {
+      setHintPause(false);
+    }, 2000);
+  };
+
   const handleSelectOption = (option: string) => {
-    if (solved || readingLock || hintPause || wrongAttempts.includes(option)) return;
+    if (
+      question.kind === 'reading_tap' ||
+      solved ||
+      readingLock ||
+      hintPause ||
+      wrongAttempts.includes(option)
+    ) {
+      return;
+    }
     if (option === question.correctAnswer) {
       playBattleSfx('victory');
       setSolved(true);
@@ -212,20 +352,50 @@ export function CatChatQuizModal({
         summaryTitle:
           question.kind === 'word'
             ? `Taught ${activeCat.name} "${question.wordObj.word}"`
-            : `Solved ${question.badge} with ${activeCat.name}`,
+            : question.kind === 'reading_choice'
+              ? `Read "${question.readingItem.title}" with ${activeCat.name}`
+              : `Solved ${question.badge} with ${activeCat.name}`,
       });
     } else {
       playBattleSfx('hurt');
       setWrongAttempts((prev) => [...prev, option]);
-      setHintPause(true);
-      if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
-      hintTimerRef.current = window.setTimeout(() => {
-        setHintPause(false);
-      }, 2000);
-      onRecordMistake(
-        question.kind === 'word' ? question.id : undefined,
-        question.kind === 'skill' ? question.id : undefined
+      triggerHintPause();
+      if (question.kind === 'word' || question.kind === 'skill') {
+        onRecordMistake(
+          question.kind === 'word' ? question.id : undefined,
+          question.kind === 'skill' ? question.id : undefined
+        );
+      }
+    }
+  };
+
+  const handleCheckTappedSentence = () => {
+    if (
+      question.kind !== 'reading_tap' ||
+      selectedSentenceIdx === null ||
+      solved ||
+      readingLock ||
+      hintPause
+    ) {
+      return;
+    }
+    if (selectedSentenceIdx === question.correctSentenceIndex) {
+      playBattleSfx('victory');
+      setSolved(true);
+      const wasFirstTry = wrongSentences.length === 0;
+      onAnswerCorrect({
+        wasFirstTry,
+        bondXp: wasFirstTry ? 25 : 12,
+        bonusCoins: wasFirstTry ? 10 : 4,
+        summaryTitle: `Found evidence in "${question.readingItem.title}" with ${activeCat.name}`,
+      });
+    } else {
+      playBattleSfx('hurt');
+      setWrongSentences((prev) =>
+        prev.includes(selectedSentenceIdx) ? prev : [...prev, selectedSentenceIdx]
       );
+      setSelectedSentenceIdx(null);
+      triggerHintPause();
     }
   };
 
@@ -237,10 +407,12 @@ export function CatChatQuizModal({
   const handleNextChat = () => {
     stopSpeech();
     playBattleSfx('correct');
-    setWrongAttempts([]);
-    setSolved(false);
     setRoundNonce((n) => n + 1);
   };
+
+  const totalWrongs = wrongAttempts.length + wrongSentences.length;
+  const isReadingQuestion =
+    question.kind === 'reading_tap' || question.kind === 'reading_choice';
 
   return (
     <div
@@ -252,20 +424,38 @@ export function CatChatQuizModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl overflow-hidden rounded-3xl border border-[#e6dccf] bg-[#faf6f0] text-[#292130] shadow-2xl"
+        className="max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-3xl border border-[#e6dccf] bg-[#faf6f0] text-[#292130] shadow-2xl"
       >
-        {/* Top Conversation Header: Jessica & Her Cat side-by-side */}
-        <div className="relative bg-gradient-to-r from-[#6d4c9c] via-[#9c5b8c] to-[#d94b75] px-5 py-4 text-white">
-          <button
-            type="button"
-            onClick={handleClose}
-            aria-label="Close chat"
-            className="absolute top-3.5 right-3.5 flex h-9 w-9 items-center justify-center rounded-full bg-black/20 text-white transition-colors hover:bg-black/35"
-          >
-            <X className="h-4 w-4" />
-          </button>
+        {/* Top Conversation Header */}
+        <div
+          className={`relative px-5 py-4 text-white ${
+            isReadingQuestion
+              ? 'bg-gradient-to-r from-[#14532d] via-[#1e7844] to-[#2c8a67]'
+              : 'bg-gradient-to-r from-[#6d4c9c] via-[#9c5b8c] to-[#d94b75]'
+          }`}
+        >
+          <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5">
+            {onOpenModeSwitcher && (
+              <button
+                type="button"
+                onClick={onOpenModeSwitcher}
+                className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-white/25"
+              >
+                <SlidersHorizontal className="h-3 w-3" />
+                Mode
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleClose}
+              aria-label="Close chat"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-black/20 text-white transition-colors hover:bg-black/35"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
 
-          <div className="flex items-center gap-3.5 pr-10">
+          <div className="flex items-center gap-3.5 pr-24">
             <div className="flex shrink-0 -space-x-2">
               <div className="h-12 w-12 overflow-hidden rounded-full border-2 border-white bg-[#fffdf9] shadow-sm">
                 <OwnerAvatar
@@ -289,27 +479,28 @@ export function CatChatQuizModal({
             </div>
 
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#fde68a]">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-[#fde68a]">
                 <MessageCircle className="h-3.5 w-3.5" />
                 <span>
-                  {ownerName} &amp; {activeCat.name} Chat
+                  {ownerName} &amp; {activeCat.name}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>{question.badge}</span>
               </div>
               <h2 id="cat-chat-title" className="font-display text-lg font-bold leading-snug">
-                Help {activeCat.name} Learn &amp; Grow!
+                {isReadingQuestion
+                  ? `i-Ready Reading with ${activeCat.name}`
+                  : `Help ${activeCat.name} Learn & Grow!`}
               </h2>
             </div>
           </div>
         </div>
 
-        {/* Body: Cat Speech Bubble + Interactive Replies */}
+        {/* Body */}
         <div className="p-5 sm:p-6">
-          {/* Cat's Chat Bubble */}
           <div className="rounded-2xl border border-[#e6dccf] bg-white p-4 shadow-xs">
             <div className="flex items-start justify-between gap-3">
-              <p className="text-xs font-bold text-[#6d4c9c]">{question.catLead}</p>
+              <p className="text-xs font-bold text-[#1e7844]">{question.catLead}</p>
               <button
                 type="button"
                 onClick={() => {
@@ -317,17 +508,71 @@ export function CatChatQuizModal({
                   speakText(question.speakPhrase);
                 }}
                 aria-label="Listen aloud"
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#e6dccf] bg-[#faf6f0] px-2.5 py-1.5 text-xs font-bold text-[#292130] transition-colors hover:border-[#6d4c9c] hover:bg-white"
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#e6dccf] bg-[#faf6f0] px-2.5 py-1.5 text-xs font-bold text-[#292130] transition-colors hover:border-[#1e7844] hover:bg-white"
               >
-                <Volume2 className="h-3.5 w-3.5 text-[#6d4c9c]" />
+                <Volume2 className="h-3.5 w-3.5 text-[#1e7844]" />
                 Listen
               </button>
             </div>
 
-            {question.sentence && (
-              <p className="mt-2.5 rounded-xl bg-[#faf6f0] px-3.5 py-2.5 text-sm font-medium leading-relaxed text-[#292130]">
-                “{question.sentence}”
-              </p>
+            {/* Interactive Mini i-Ready Reading Book Page (for Informational & Literature!) */}
+            {isReadingQuestion ? (
+              <div className="mt-3 rounded-2xl border border-[#e5dbc8] bg-[#f7f3ea] p-4">
+                <div className="mb-2 flex items-center justify-between gap-2 text-xs font-bold text-[#1e7844]">
+                  <span>{question.readingItem.title}</span>
+                  {question.kind === 'reading_tap' && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-[#b4690e]">
+                      <Highlighter className="h-3.5 w-3.5" />
+                      Tap a sentence below!
+                    </span>
+                  )}
+                </div>
+
+                {question.kind === 'reading_tap' ? (
+                  <div className="space-y-1.5">
+                    {question.readingItem.sentences.map((sent, idx) => {
+                      const isRight = solved && idx === question.correctSentenceIndex;
+                      const isWrong = wrongSentences.includes(idx);
+                      const isSelected = selectedSentenceIdx === idx;
+                      const disabled = solved || readingLock || hintPause || isWrong;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => {
+                            playBattleSfx('correct');
+                            setSelectedSentenceIdx(idx);
+                          }}
+                          className={`block w-full rounded-xl border-2 px-3 py-2 text-left text-sm leading-relaxed transition-all ${
+                            isRight
+                              ? 'border-[#1e7844] bg-[#dcfce7] font-semibold text-[#14532d]'
+                              : isWrong
+                                ? 'border-transparent bg-[#ece5d7] text-[#9c9282] line-through opacity-65'
+                                : isSelected
+                                  ? 'border-[#f59e0b] bg-[#fef3c7] font-semibold text-[#292130]'
+                                  : readingLock || hintPause
+                                    ? 'cursor-wait border-transparent bg-white/50 text-[#6d6278]'
+                                    : 'border-transparent bg-white/85 text-[#221d1a] hover:border-[#1e7844]/40 hover:bg-[#fffef9]'
+                          }`}
+                        >
+                          {sent}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-sm leading-relaxed text-[#221d1a]">
+                    {question.readingItem.sentences.join(' ')}
+                  </p>
+                )}
+              </div>
+            ) : (
+              question.sentence && (
+                <p className="mt-2.5 rounded-xl bg-[#faf6f0] px-3.5 py-2.5 text-sm font-medium leading-relaxed text-[#292130]">
+                  “{question.sentence}”
+                </p>
+              )
             )}
 
             <p className="font-display mt-3 text-base font-bold text-[#292130]">
@@ -337,50 +582,68 @@ export function CatChatQuizModal({
 
           {/* Gentle Read-First Indicator */}
           {readingLock && !solved && (
-            <div className="mt-3 flex items-center gap-2 rounded-xl bg-[#f5f0ff] px-3.5 py-2 text-xs font-bold text-[#6d4c9c]">
+            <div className="mt-3 flex items-center gap-2 rounded-xl bg-[#eefaf3] px-3.5 py-2 text-xs font-bold text-[#1e7844]">
               <BookOpen className="h-4 w-4 shrink-0 animate-pulse" />
-              <span>Read {activeCat.name}’s question carefully first...</span>
+              <span>Read carefully with {activeCat.name} first...</span>
             </div>
           )}
 
           {/* Gentle Cat Hint if wrong attempt */}
-          {wrongAttempts.length > 0 && !solved && (
+          {totalWrongs > 0 && !solved && (
             <div className="mt-3 rounded-2xl border border-[#f59e0b]/40 bg-[#fffbeb] px-4 py-2.5 text-xs font-semibold text-[#92400e]">
               🐾 {activeCat.name} whispers: “{question.hint}”
               {hintPause
-                ? ' Read this clue first — choices unlock in a moment!'
+                ? ' Read this clue first — try again in a moment!'
                 : ` Try another answer, ${ownerName}!`}
             </div>
           )}
 
-          {/* Owner's Reply Choices */}
-          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {question.options.map((opt) => {
-              const isWrong = wrongAttempts.includes(opt);
-              const isRight = solved && opt === question.correctAnswer;
-              const isPaused = !solved && !isWrong && (readingLock || hintPause);
-              return (
+          {/* Action area: Either "Check My Sentence" for tap_sentence OR Choice buttons */}
+          {question.kind === 'reading_tap' ? (
+            !solved && (
+              <div className="mt-4">
                 <button
-                  key={opt}
                   type="button"
-                  disabled={solved || isWrong || readingLock || hintPause}
-                  onClick={() => handleSelectOption(opt)}
-                  className={`flex min-h-[52px] items-center justify-between gap-2 rounded-2xl border-2 px-4 py-3 text-left text-sm font-bold transition-all active:scale-[0.99] ${
-                    isRight
-                      ? 'border-[#2c8a67] bg-[#e6f5ee] text-[#175941]'
-                      : isWrong
-                        ? 'border-[#e6dccf] bg-[#f4ede3] text-[#9b8fa6] line-through opacity-65'
-                        : isPaused
-                          ? 'cursor-wait border-[#ece3d6] bg-[#faf6f0] text-[#7f748c] opacity-70'
-                          : 'border-[#e6dccf] bg-white text-[#292130] hover:border-[#d94b75] hover:bg-[#fff8fa]'
-                  }`}
+                  disabled={selectedSentenceIdx === null || readingLock || hintPause}
+                  onClick={handleCheckTappedSentence}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1e7844] px-5 py-3.5 text-sm font-bold text-white shadow-xs transition-colors hover:bg-[#166035] disabled:cursor-not-allowed disabled:bg-[#d6cbbd] disabled:text-[#7f748c]"
                 >
-                  <span className="leading-snug">{opt}</span>
-                  {isRight && <CheckCircle2 className="h-5 w-5 shrink-0 text-[#2c8a67]" />}
+                  <Check className="h-4 w-4" />
+                  {selectedSentenceIdx !== null
+                    ? 'Check My Highlighted Sentence'
+                    : 'Tap ONE Sentence Above First'}
                 </button>
-              );
-            })}
-          </div>
+              </div>
+            )
+          ) : (
+            <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {question.options.map((opt) => {
+                const isWrong = wrongAttempts.includes(opt);
+                const isRight = solved && opt === question.correctAnswer;
+                const isPaused = !solved && !isWrong && (readingLock || hintPause);
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    disabled={solved || isWrong || readingLock || hintPause}
+                    onClick={() => handleSelectOption(opt)}
+                    className={`flex min-h-[52px] items-center justify-between gap-2 rounded-2xl border-2 px-4 py-3 text-left text-sm font-bold transition-all active:scale-[0.99] ${
+                      isRight
+                        ? 'border-[#2c8a67] bg-[#e6f5ee] text-[#175941]'
+                        : isWrong
+                          ? 'border-[#e6dccf] bg-[#f4ede3] text-[#9b8fa6] line-through opacity-65'
+                          : isPaused
+                            ? 'cursor-wait border-[#ece3d6] bg-[#faf6f0] text-[#7f748c] opacity-70'
+                            : 'border-[#e6dccf] bg-white text-[#292130] hover:border-[#1e7844] hover:bg-[#eefaf3]'
+                    }`}
+                  >
+                    <span className="leading-snug">{opt}</span>
+                    {isRight && <CheckCircle2 className="h-5 w-5 shrink-0 text-[#2c8a67]" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* Celebration Reply after Correct Answer */}
           {solved && (
@@ -389,17 +652,15 @@ export function CatChatQuizModal({
                 <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-[#2c8a67]" />
                 <div className="text-sm">
                   <div className="font-bold text-[#175941]">
-                    {activeCat.name}: “Purrrr! Thank you, {ownerName}! You’re the best teacher ever!”
+                    {activeCat.name}: “Purrrr! Thank you, {ownerName}! You’re a reading star!”
                   </div>
                   <div className="mt-0.5 text-xs font-semibold text-[#217354]">
-                    {question.kind === 'word'
-                      ? question.wordObj.memoryTrick
-                      : question.skillObj.explanation}
+                    {question.explanation}
                   </div>
                   <div className="mt-1.5 text-xs font-bold text-[#b4690e]">
-                    +{wrongAttempts.length === 0 ? 25 : 10} Growth XP · +
-                    {wrongAttempts.length === 0 ? 10 : 3} Star Coins
-                    {wrongAttempts.length === 0 ? ' (1st-Try Bonus!)' : '!'}
+                    +{totalWrongs === 0 ? 25 : 10} Growth XP · +{totalWrongs === 0 ? 10 : 3} Star
+                    Coins
+                    {totalWrongs === 0 ? ' (1st-Try Bonus · +2 i-Ready!)' : '!'}
                   </div>
                 </div>
               </div>
@@ -408,9 +669,9 @@ export function CatChatQuizModal({
                 <button
                   type="button"
                   onClick={handleNextChat}
-                  className="flex-1 whitespace-nowrap rounded-xl bg-[#2c8a67] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#227154]"
+                  className="flex-1 whitespace-nowrap rounded-xl bg-[#1e7844] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#166035]"
                 >
-                  Chat One More (+25 XP)
+                  One More Question (+25 XP)
                 </button>
                 <button
                   type="button"

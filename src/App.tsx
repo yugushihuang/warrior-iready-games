@@ -16,8 +16,10 @@ import { StarConstellationGame } from './components/games/StarConstellationGame'
 import { StarlightCatchGame } from './components/games/StarlightCatchGame';
 import { TreasureHuntGame } from './components/games/TreasureHuntGame';
 import { DifficultyPickerModal } from './components/DifficultyPickerModal';
+import { IReadyReadingModal } from './components/IReadyReadingModal';
 import { OwnerAvatar } from './components/OwnerAvatar';
 import { OwnerShopCategory, OwnerWardrobeModal } from './components/OwnerWardrobeModal';
+import { ReadingSetupModal } from './components/ReadingSetupModal';
 import { WordBookView } from './components/WordBookView';
 import { WordGateModal } from './components/WordGateModal';
 import {
@@ -45,7 +47,17 @@ import {
   PetLifeLogEntry,
 } from './data/catHouseData';
 import {
-  computeAdaptiveProfile,
+  ChallengeRankInfo,
+  DEFAULT_READING_PROFILE,
+  getChallengeRank,
+  getPracticeModeLabel,
+  getScoreBand,
+  IReadyReadingPassage,
+  LearningPracticeMode,
+  normalizeReadingProfile,
+  pickReadingPassage,
+} from './data/ireadyReadingBank';
+import {
   MEMORY_INTERVALS_MS,
   updateWordMemoryRecord,
   WordMemoryRecord,
@@ -88,6 +100,7 @@ const DEFAULT_PROGRESS: AdventureProgress = {
   ownedKits: [],
   catHouse: DEFAULT_CAT_HOUSE,
   ownerProfile: DEFAULT_OWNER_PROFILE,
+  readingProfile: DEFAULT_READING_PROFILE,
   starCoins: 35,
   lang: 'en',
   gameDifficulty: 'easy',
@@ -188,6 +201,7 @@ function loadProgress(): AdventureProgress {
       ownedKits: Array.isArray(parsed.ownedKits) ? parsed.ownedKits : [],
       catHouse: mergedHouse,
       ownerProfile: normalizeOwnerProfile(parsed.ownerProfile),
+      readingProfile: normalizeReadingProfile(parsed.readingProfile),
       lang: 'en',
       gameDifficulty:
         parsed.gameDifficulty === 'normal' || parsed.gameDifficulty === 'hard'
@@ -223,41 +237,91 @@ export default function App() {
     isDaily: boolean;
     realmChestAwarded?: boolean;
     fromDen?: boolean;
+    isBossChallenge?: boolean;
+    challengeRank?: ChallengeRankInfo;
+  } | null>(null);
+  const [activeReadingSession, setActiveReadingSession] = useState<{
+    passage: IReadyReadingPassage;
+    context: 'game_gate' | 'den_break' | 'practice' | 'level_up_challenge';
+    level?: AdventureLevel;
+    starsEarned?: number;
+    isDaily?: boolean;
+    realmChestAwarded?: boolean;
+    challengeRank?: ChallengeRankInfo;
   } | null>(null);
 
   const [denTimerNonce, setDenTimerNonce] = useState(0);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  const [readingSetupOpen, setReadingSetupOpen] = useState(false);
+  const mixTurnRef = useRef(0);
 
-  // Silent 2-minute background timer while playing in Clan Den -> pops Word & Skill Gate!
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+
+  const resolveSessionKind = useCallback(
+    (mode: LearningPracticeMode): 'informational' | 'literature' | 'vocabulary' => {
+      if (mode === 'informational' || mode === 'literature' || mode === 'vocabulary') {
+        return mode;
+      }
+      const cycle: ('informational' | 'literature' | 'vocabulary')[] = [
+        'informational',
+        'literature',
+        'vocabulary',
+      ];
+      const chosen = cycle[mixTurnRef.current % cycle.length];
+      mixTurnRef.current += 1;
+      return chosen;
+    },
+    []
+  );
+
+  // Silent 2-minute background timer while playing in Clan Den -> pops Reading or Word Gate matching active mode!
   useEffect(() => {
     if (
       activeTab !== 'house' ||
       playingSession ||
       pendingGate ||
+      activeReadingSession ||
       wardrobeOpen ||
+      readingSetupOpen ||
       !progress.ownerProfile.initialized
     ) {
       return;
     }
     const DEN_PLAY_LIMIT_MS = 120_000;
     const id = window.setTimeout(() => {
+      const rp = progressRef.current.readingProfile;
+      const kind = resolveSessionKind(rp.practiceMode);
       const nextLvl =
         ADVENTURE_LEVELS[Math.floor(Math.random() * ADVENTURE_LEVELS.length)];
-      setPendingGate({
-        level: nextLvl,
-        starsEarned: 3,
-        isDaily: false,
-        fromDen: true,
-      });
+      if (kind === 'vocabulary') {
+        setPendingGate({
+          level: nextLvl,
+          starsEarned: 3,
+          isDaily: false,
+          fromDen: true,
+        });
+      } else {
+        const passage = pickReadingPassage(kind, rp.ireadyScore, rp.completedPassageIds);
+        setActiveReadingSession({
+          passage,
+          context: 'den_break',
+          level: nextLvl,
+          starsEarned: 3,
+        });
+      }
     }, DEN_PLAY_LIMIT_MS);
     return () => window.clearTimeout(id);
   }, [
     activeTab,
     playingSession,
     pendingGate,
+    activeReadingSession,
     wardrobeOpen,
+    readingSetupOpen,
     progress.ownerProfile.initialized,
     denTimerNonce,
+    resolveSessionKind,
   ]);
 
   useEffect(() => {
@@ -274,20 +338,14 @@ export default function App() {
     Object.keys(progress.answeredSkillIds).length,
     Object.keys(progress.completedLevels).length
   );
-  const adaptiveProfile = useMemo(
-    () =>
-      computeAdaptiveProfile(
-        progress.wordMemory,
-        Object.keys(progress.answeredSkillIds).length
-      ),
-    [progress.wordMemory, progress.answeredSkillIds]
-  );
+  const currentScoreBand = getScoreBand(progress.readingProfile.ireadyScore);
 
   const navigateTab = (tab: AppTab, initialWordTab: 'skills' | 'diary' | 'mistakes' = 'skills') => {
     stopSpeech();
     setPendingStart(null);
     setPlayingSession(null);
     setPendingGate(null);
+    setActiveReadingSession(null);
     if (tab === 'words') {
       setWordBookInitialTab(initialWordTab);
     }
@@ -297,6 +355,7 @@ export default function App() {
   const handleRequestStartLevel = (level: AdventureLevel, isDaily = false) => {
     stopSpeech();
     setPendingGate(null);
+    setActiveReadingSession(null);
     setPendingStart({ level, isDaily });
   };
 
@@ -317,14 +376,333 @@ export default function App() {
     (starsEarned: number) => {
       const current = playingSessionRef.current;
       if (!current || current.runNonce !== activeRunNonce) return;
-      setPendingGate({
-        level: current.level,
-        starsEarned,
-        isDaily: current.isDaily,
-      });
+      const rp = progressRef.current.readingProfile;
+      const kind = resolveSessionKind(rp.practiceMode);
+      if (kind === 'vocabulary') {
+        setPendingGate({
+          level: current.level,
+          starsEarned,
+          isDaily: current.isDaily,
+        });
+      } else {
+        const passage = pickReadingPassage(kind, rp.ireadyScore, rp.completedPassageIds);
+        setActiveReadingSession({
+          passage,
+          context: 'game_gate',
+          level: current.level,
+          starsEarned,
+          isDaily: current.isDaily,
+        });
+      }
     },
-    [activeRunNonce]
+    [activeRunNonce, resolveSessionKind]
   );
+
+  // Helper: Apply Level-Up Challenge rank reward + automatically unlock Boutique outfit/accessory!
+  const applyChallengeRankReward = (
+    prev: AdventureProgress,
+    rank: ChallengeRankInfo
+  ): AdventureProgress => {
+    const p = prev.ownerProfile;
+    const nextTops =
+      rank.unlockOwnerTop && !p.ownedTops.includes(rank.unlockOwnerTop)
+        ? [...p.ownedTops, rank.unlockOwnerTop]
+        : p.ownedTops;
+    const nextBottoms =
+      rank.unlockOwnerBottom && !p.ownedBottoms.includes(rank.unlockOwnerBottom)
+        ? [...p.ownedBottoms, rank.unlockOwnerBottom]
+        : p.ownedBottoms;
+    const nextAccessories =
+      rank.unlockOwnerAccessory && !p.ownedAccessories.includes(rank.unlockOwnerAccessory)
+        ? [...p.ownedAccessories, rank.unlockOwnerAccessory]
+        : p.ownedAccessories;
+
+    const existingLog = prev.catHouse.petCare.lifeLog || [];
+    const logEntry: PetLifeLogEntry = {
+      id: `rankup-${rank.level}-${Date.now()}`,
+      emoji: '🏆',
+      title: `Level Up! ${rank.title}`,
+      detail: `Unlocked ${rank.unlockLabel} & +${rank.scoreBoost} i-Ready!`,
+    };
+
+    return {
+      ...prev,
+      starCoins: prev.starCoins + rank.rewardCoins,
+      ownerProfile: {
+        ...p,
+        ownedTops: nextTops,
+        ownedBottoms: nextBottoms,
+        ownedAccessories: nextAccessories,
+      },
+      readingProfile: {
+        ...prev.readingProfile,
+        ireadyScore: Math.min(650, prev.readingProfile.ireadyScore + rank.scoreBoost),
+        challengeLevel: Math.min(10, prev.readingProfile.challengeLevel + 1),
+        practicesSinceChallenge: 0,
+        scoreConfigured: true,
+      },
+      catHouse: {
+        ...prev.catHouse,
+        petHearts: prev.catHouse.petHearts + 3,
+        petCare: {
+          ...prev.catHouse.petCare,
+          bondXp: prev.catHouse.petCare.bondXp + rank.rewardCatXp,
+          lifeLog: [logEntry, ...existingLog].slice(0, 14),
+          lastUpdatedAt: Date.now(),
+        },
+      },
+    };
+  };
+
+  const handleSwitchPracticeMode = (mode: LearningPracticeMode) => {
+    setProgress((prev) => ({
+      ...prev,
+      readingProfile: {
+        ...prev.readingProfile,
+        practiceMode: mode,
+        scoreConfigured: true,
+      },
+    }));
+  };
+
+  const handleSaveReadingProfile = (updates: {
+    ireadyScore: number;
+    practiceMode: LearningPracticeMode;
+  }) => {
+    setProgress((prev) => ({
+      ...prev,
+      readingProfile: {
+        ...prev.readingProfile,
+        ireadyScore: Math.max(420, Math.min(650, Math.round(updates.ireadyScore))),
+        practiceMode: updates.practiceMode,
+        scoreConfigured: true,
+      },
+    }));
+  };
+
+  const handleStartQuickPractice = () => {
+    stopSpeech();
+    setPendingStart(null);
+    setPlayingSession(null);
+    const rp = progress.readingProfile;
+    const kind = resolveSessionKind(rp.practiceMode);
+    if (kind === 'vocabulary') {
+      const lvl = ADVENTURE_LEVELS[Math.floor(Math.random() * ADVENTURE_LEVELS.length)];
+      setPendingGate({
+        level: lvl,
+        starsEarned: 3,
+        isDaily: false,
+      });
+    } else {
+      const passage = pickReadingPassage(kind, rp.ireadyScore, rp.completedPassageIds);
+      setActiveReadingSession({
+        passage,
+        context: 'practice',
+      });
+    }
+  };
+
+  const handleStartLevelUpChallenge = () => {
+    stopSpeech();
+    setReadingSetupOpen(false);
+    setPendingStart(null);
+    setPlayingSession(null);
+    setPendingGate(null);
+    setActiveReadingSession(null);
+
+    const rp = progress.readingProfile;
+    const rank = getChallengeRank(rp.challengeLevel);
+    if (rp.practiceMode === 'vocabulary') {
+      const lvl = ADVENTURE_LEVELS[Math.floor(Math.random() * ADVENTURE_LEVELS.length)];
+      setPendingGate({
+        level: lvl,
+        starsEarned: 3,
+        isDaily: false,
+        isBossChallenge: true,
+        challengeRank: rank,
+      });
+      return;
+    }
+
+    const genre: 'informational' | 'literature' =
+      rp.practiceMode === 'literature'
+        ? 'literature'
+        : rp.practiceMode === 'informational'
+          ? 'informational'
+          : rp.challengeLevel % 2 === 1
+            ? 'informational'
+            : 'literature';
+    const passage = pickReadingPassage(genre, rp.ireadyScore, rp.completedPassageIds);
+    setActiveReadingSession({
+      passage,
+      context: 'level_up_challenge',
+      challengeRank: rank,
+    });
+  };
+
+  const handleReadingComplete = (result: {
+    passageId: string;
+    correctCount: number;
+    firstTryCount: number;
+    totalInitialQuestions: number;
+    bonusCoins: number;
+    scoreDelta: number;
+    passedChallenge: boolean;
+  }) => {
+    if (!activeReadingSession) return;
+    const session = activeReadingSession;
+    const todayKey = getTodayDateKey();
+    let awardedChest = false;
+
+    setProgress((prev) => {
+      const nextPassageIds: Record<string, boolean> = {
+        ...prev.readingProfile.completedPassageIds,
+        [result.passageId]: true,
+      };
+      const nextQuestionsCorrect =
+        prev.readingProfile.readingQuestionsCorrect + result.correctCount;
+
+      if (
+        session.context === 'level_up_challenge' &&
+        session.challengeRank &&
+        result.passedChallenge
+      ) {
+        const ranked = applyChallengeRankReward(
+          {
+            ...prev,
+            readingProfile: {
+              ...prev.readingProfile,
+              completedPassageIds: nextPassageIds,
+              readingQuestionsCorrect: nextQuestionsCorrect,
+            },
+          },
+          session.challengeRank
+        );
+        return {
+          ...ranked,
+          starCoins: ranked.starCoins + result.bonusCoins,
+        };
+      }
+
+      const nextState: AdventureProgress = {
+        ...prev,
+        readingProfile: {
+          ...prev.readingProfile,
+          completedPassageIds: nextPassageIds,
+          readingQuestionsCorrect: nextQuestionsCorrect,
+          ireadyScore: Math.min(650, prev.readingProfile.ireadyScore + result.scoreDelta),
+          practicesSinceChallenge: prev.readingProfile.practicesSinceChallenge + 1,
+          scoreConfigured: true,
+        },
+      };
+
+      if (session.context === 'den_break') {
+        const baseCoins = session.level?.rewardCoins ?? 18;
+        return {
+          ...nextState,
+          starCoins: nextState.starCoins + baseCoins + result.bonusCoins,
+          catHouse: {
+            ...nextState.catHouse,
+            petHearts: nextState.catHouse.petHearts + 3,
+            petCare: {
+              ...nextState.catHouse.petCare,
+              bondXp: nextState.catHouse.petCare.bondXp + 28,
+              lastUpdatedAt: Date.now(),
+            },
+          },
+        };
+      }
+
+      if (session.context === 'practice' || !session.level) {
+        return {
+          ...nextState,
+          starCoins: nextState.starCoins + 15 + result.bonusCoins,
+          catHouse: {
+            ...nextState.catHouse,
+            petCare: {
+              ...nextState.catHouse.petCare,
+              bondXp: nextState.catHouse.petCare.bondXp + 18,
+              lastUpdatedAt: Date.now(),
+            },
+          },
+        };
+      }
+
+      // context === 'game_gate'
+      const level = session.level;
+      const starsEarned = session.starsEarned ?? 3;
+      if (session.isDaily) {
+        const alreadyDoneToday = nextState.dailyChallengeDate === todayKey;
+        const nextStreak = alreadyDoneToday
+          ? Math.max(1, nextState.dailyStreak)
+          : nextState.dailyStreak + 1;
+        return {
+          ...nextState,
+          dailyChallengeDate: todayKey,
+          dailyStreak: nextStreak,
+          starCoins: nextState.starCoins + level.rewardCoins * 2 + result.bonusCoins,
+        };
+      }
+
+      const nextCompleted = {
+        ...nextState.completedLevels,
+        [level.id]: Math.max(nextState.completedLevels[level.id] || 0, starsEarned),
+      };
+      const nextAccessories = [...nextState.ownedAccessories];
+      if (level.rewardAccessoryId && !nextAccessories.includes(level.rewardAccessoryId)) {
+        nextAccessories.push(level.rewardAccessoryId);
+      }
+      const nextKits = [...nextState.ownedKits];
+      if (level.rewardKitId && !nextKits.includes(level.rewardKitId)) {
+        nextKits.push(level.rewardKitId);
+      }
+      const nextEquipped = { ...nextState.equippedAccessories };
+      if (level.rewardAccessoryId === 'daisy_crown' && !nextEquipped.head) {
+        nextEquipped.head = 'daisy_crown';
+      } else if (level.rewardAccessoryId === 'bell_collar' && !nextEquipped.neck) {
+        nextEquipped.neck = 'bell_collar';
+      } else if (level.rewardAccessoryId === 'lavender_cape' && !nextEquipped.back) {
+        nextEquipped.back = 'lavender_cape';
+      }
+      const nextActiveKit = nextState.activeKitId || level.rewardKitId || null;
+
+      const realmLevels = ADVENTURE_LEVELS.filter((l) => l.realmId === level.realmId);
+      const realmAllCleared = realmLevels.every((l) => (nextCompleted[l.id] || 0) > 0);
+      const nextClaimedChests = [...nextState.claimedRealmChests];
+      let chestCoins = 0;
+      if (realmAllCleared && !nextClaimedChests.includes(level.realmId)) {
+        nextClaimedChests.push(level.realmId);
+        chestCoins = 50;
+        awardedChest = true;
+      }
+
+      return {
+        ...nextState,
+        completedLevels: nextCompleted,
+        claimedRealmChests: nextClaimedChests,
+        ownedAccessories: nextAccessories,
+        ownedKits: nextKits,
+        equippedAccessories: nextEquipped,
+        activeKitId: nextActiveKit,
+        starCoins: nextState.starCoins + level.rewardCoins + result.bonusCoins + chestCoins,
+        catHouse: {
+          ...nextState.catHouse,
+          petCare: {
+            ...nextState.catHouse.petCare,
+            bondXp: nextState.catHouse.petCare.bondXp + 18,
+            lastUpdatedAt: Date.now(),
+          },
+        },
+      };
+    });
+
+    if (awardedChest) {
+      setActiveReadingSession((curr) => (curr ? { ...curr, realmChestAwarded: true } : null));
+    }
+    if (session.context === 'den_break') {
+      setDenTimerNonce((n) => n + 1);
+    }
+  };
 
   const handleMarkLearned = (wordIds: string[], skillIds: string[]) => {
     if (wordIds.length === 0 && skillIds.length === 0) return;
@@ -452,6 +830,29 @@ export default function App() {
         nextAnsweredSkills[id] = true;
       });
 
+      const nextReadingProfile = {
+        ...prev.readingProfile,
+        practicesSinceChallenge: prev.readingProfile.practicesSinceChallenge + 1,
+        ireadyScore: Math.min(650, prev.readingProfile.ireadyScore + 3),
+      };
+
+      if (pendingGate.isBossChallenge && pendingGate.challengeRank) {
+        const ranked = applyChallengeRankReward(
+          {
+            ...prev,
+            masteredWords: nextMastered,
+            seenGateWordIds: nextSeen,
+            wordMemory: nextMemory,
+            answeredSkillIds: nextAnsweredSkills,
+          },
+          pendingGate.challengeRank
+        );
+        return {
+          ...ranked,
+          starCoins: ranked.starCoins + streakBonusCoins,
+        };
+      }
+
       if (pendingGate.fromDen) {
         return {
           ...prev,
@@ -459,6 +860,7 @@ export default function App() {
           seenGateWordIds: nextSeen,
           wordMemory: nextMemory,
           answeredSkillIds: nextAnsweredSkills,
+          readingProfile: nextReadingProfile,
           starCoins: prev.starCoins + level.rewardCoins + streakBonusCoins,
           catHouse: {
             ...prev.catHouse,
@@ -481,6 +883,7 @@ export default function App() {
           seenGateWordIds: nextSeen,
           wordMemory: nextMemory,
           answeredSkillIds: nextAnsweredSkills,
+          readingProfile: nextReadingProfile,
           dailyChallengeDate: todayKey,
           dailyStreak: nextStreak,
           starCoins: prev.starCoins + level.rewardCoins * 2 + streakBonusCoins,
@@ -532,6 +935,7 @@ export default function App() {
         seenGateWordIds: nextSeen,
         wordMemory: nextMemory,
         answeredSkillIds: nextAnsweredSkills,
+        readingProfile: nextReadingProfile,
         claimedRealmChests: nextClaimedChests,
         ownedAccessories: nextAccessories,
         ownedKits: nextKits,
@@ -557,6 +961,12 @@ export default function App() {
   const handleGoNextLevel = () => {
     if (!pendingGate) return;
     stopSpeech();
+    if (pendingGate.isBossChallenge) {
+      setPendingGate(null);
+      setPlayingSession(null);
+      setWardrobeOpen(true);
+      return;
+    }
     if (pendingGate.fromDen) {
       setPendingGate(null);
       setPlayingSession(null);
@@ -922,6 +1332,15 @@ export default function App() {
         missedWordIds: nextMissedWords,
         answeredSkillIds: nextSkills,
         missedSkillIds: nextMissedSkills,
+        readingProfile: {
+          ...prev.readingProfile,
+          ireadyScore: Math.min(
+            650,
+            prev.readingProfile.ireadyScore + (opts.wasFirstTry ? 2 : 0)
+          ),
+          practicesSinceChallenge:
+            prev.readingProfile.practicesSinceChallenge + (opts.wasFirstTry ? 1 : 0),
+        },
         starCoins: prev.starCoins + opts.bonusCoins,
         catHouse: {
           ...prev.catHouse,
@@ -945,13 +1364,28 @@ export default function App() {
     draft: Pick<
       OwnerProfile,
       'name' | 'hairStyle' | 'hairColor' | 'skinTone' | 'topId' | 'bottomId' | 'accessoryId'
-    >
+    > & {
+      ireadyScore: number;
+      practiceMode: LearningPracticeMode;
+    }
   ) => {
     setProgress((prev) => ({
       ...prev,
+      readingProfile: {
+        ...prev.readingProfile,
+        ireadyScore: Math.max(420, Math.min(650, Math.round(draft.ireadyScore))),
+        practiceMode: draft.practiceMode,
+        scoreConfigured: true,
+      },
       ownerProfile: normalizeOwnerProfile({
         ...prev.ownerProfile,
-        ...draft,
+        name: draft.name,
+        hairStyle: draft.hairStyle,
+        hairColor: draft.hairColor,
+        skinTone: draft.skinTone,
+        topId: draft.topId,
+        bottomId: draft.bottomId,
+        accessoryId: draft.accessoryId,
         initialized: true,
         ownedHairStyles: Array.from(
           new Set([...prev.ownerProfile.ownedHairStyles, draft.hairStyle])
@@ -1175,9 +1609,14 @@ export default function App() {
             <span aria-hidden="true" className="hidden text-[#d6cbbd] lg:inline">
               ·
             </span>
-            <span className="font-num hidden font-bold text-[#d94b75] md:inline">
-              Lv.{adaptiveProfile.estimatedIReadyScore}
-            </span>
+            <button
+              type="button"
+              onClick={() => setReadingSetupOpen(true)}
+              title={`i-Ready Score & Practice Mode (${getPracticeModeLabel(progress.readingProfile.practiceMode)})`}
+              className="font-num hidden font-bold text-[#1e7844] underline decoration-[#1e7844]/40 underline-offset-4 transition-colors hover:text-[#14532d] md:inline"
+            >
+              i-Ready {progress.readingProfile.ireadyScore}
+            </button>
             <span aria-hidden="true" className="hidden text-[#d6cbbd] md:inline">
               ·
             </span>
@@ -1336,6 +1775,10 @@ export default function App() {
             activeCat={activeCat}
             onStartLevel={(lvl) => handleRequestStartLevel(lvl, false)}
             onStartDailyChallenge={(lvl) => handleRequestStartLevel(lvl, true)}
+            onSwitchPracticeMode={handleSwitchPracticeMode}
+            onOpenReadingSetup={() => setReadingSetupOpen(true)}
+            onStartQuickPractice={handleStartQuickPractice}
+            onStartLevelUpChallenge={handleStartLevelUpChallenge}
             onOpenMistakeDen={() => navigateTab('words', 'mistakes')}
             onOpenHouse={() => navigateTab('house')}
             onOpenStudio={() => navigateTab('studio')}
@@ -1365,6 +1808,8 @@ export default function App() {
             onEarnBonusCoins={handleEarnBonusCoins}
             onOpenStudio={() => navigateTab('studio')}
             onOpenWardrobe={() => setWardrobeOpen(true)}
+            onOpenReadingSetup={() => setReadingSetupOpen(true)}
+            onStartLevelUpChallenge={handleStartLevelUpChallenge}
           />
         ) : activeTab === 'studio' ? (
           <CatStudioView
@@ -1435,35 +1880,105 @@ export default function App() {
         />
       )}
 
-      {/* Mandatory StarClan Word Gate Modal between Games — Powered by Forgetting Curve */}
+      {/* Mandatory StarClan Word Gate Modal (Vocabulary Mode / Vocab Boss Challenge) */}
       {pendingGate && (
         <WordGateModal
           level={pendingGate.level}
           starsEarned={pendingGate.starsEarned}
           isDailyChallenge={pendingGate.isDaily}
           isFromDen={Boolean(pendingGate.fromDen)}
+          isBossChallenge={Boolean(pendingGate.isBossChallenge)}
+          challengeRank={pendingGate.challengeRank}
           realmChestAwarded={Boolean(pendingGate.realmChestAwarded)}
           cat={activeCat}
           equipped={progress.equippedAccessories}
           seenWordIds={progress.seenGateWordIds}
           wordMemory={progress.wordMemory}
-          targetTier={adaptiveProfile.targetTier}
+          targetTier={currentScoreBand}
           answeredSkillIds={progress.answeredSkillIds}
           onMarkLearned={handleMarkLearned}
           onWordMemoryResult={handleWordMemoryResult}
           onRecordMistake={handleRecordMistake}
           onGatePassed={handleGatePassed}
+          onOpenModeSwitcher={() => setReadingSetupOpen(true)}
           onGoNextLevel={handleGoNextLevel}
           onGoStudio={handleGoStudioFromGate}
           onCloseToMap={handleCloseToMap}
         />
       )}
 
-      {/* First-Visit Welcome Character Setup (Name + Starter Look) */}
+      {/* Authentic Split-Screen i-Ready Reading Comprehension Modal (Informational Text & Literature) */}
+      {activeReadingSession && (
+        <IReadyReadingModal
+          key={`${activeReadingSession.passage.id}-${activeReadingSession.context}`}
+          passage={activeReadingSession.passage}
+          cat={activeCat}
+          progress={progress}
+          context={activeReadingSession.context}
+          levelTitle={activeReadingSession.level?.title}
+          starsEarned={activeReadingSession.starsEarned}
+          isDailyChallenge={activeReadingSession.isDaily}
+          realmChestAwarded={activeReadingSession.realmChestAwarded}
+          challengeRank={activeReadingSession.challengeRank}
+          onComplete={handleReadingComplete}
+          onOpenModeSwitcher={() => setReadingSetupOpen(true)}
+          onGoNextAction={() => {
+            stopSpeech();
+            const ctx = activeReadingSession.context;
+            const lvl = activeReadingSession.level;
+            setActiveReadingSession(null);
+            setPlayingSession(null);
+            if (ctx === 'den_break') {
+              setActiveTab('house');
+            } else if (ctx === 'game_gate' && lvl && !activeReadingSession.isDaily) {
+              const nextLvl =
+                ADVENTURE_LEVELS.find((l) => l.id === lvl.id + 1) || ADVENTURE_LEVELS[0];
+              setPendingStart({ level: nextLvl, isDaily: false });
+            } else if (ctx === 'level_up_challenge') {
+              setWardrobeOpen(true);
+            } else {
+              handleStartQuickPractice();
+            }
+          }}
+          nextActionLabel={
+            activeReadingSession.context === 'den_break'
+              ? 'Back to Clan Den'
+              : activeReadingSession.context === 'level_up_challenge'
+                ? 'Try On Unlocked Gift!'
+                : activeReadingSession.context === 'game_gate' &&
+                    activeReadingSession.level &&
+                    !activeReadingSession.isDaily &&
+                    activeReadingSession.level.id < 12
+                  ? `Play Level ${activeReadingSession.level.id + 1}`
+                  : 'Read Another Passage'
+          }
+          onClose={() => {
+            stopSpeech();
+            const fromDen = activeReadingSession.context === 'den_break';
+            setActiveReadingSession(null);
+            setPlayingSession(null);
+            if (fromDen) setActiveTab('house');
+          }}
+        />
+      )}
+
+      {/* i-Ready Score, Practice Mode & Level-Up Ladder Switcher Modal */}
+      {readingSetupOpen && (
+        <ReadingSetupModal
+          readingProfile={progress.readingProfile}
+          ownerName={progress.ownerProfile.name || 'Jessica'}
+          onSaveProfile={handleSaveReadingProfile}
+          onLaunchChallenge={handleStartLevelUpChallenge}
+          onClose={() => setReadingSetupOpen(false)}
+        />
+      )}
+
+      {/* First-Visit Welcome Setup (Step 1: i-Ready Score & Mode -> Step 2: Name & Starter Look) */}
       {!progress.ownerProfile.initialized && (
         <OwnerWardrobeModal
           mode="onboarding"
           profile={progress.ownerProfile}
+          readingProfile={progress.readingProfile}
           starCoins={progress.starCoins}
           activeCat={activeCat}
           equippedCatAccessories={progress.equippedAccessories}
@@ -1476,6 +1991,7 @@ export default function App() {
         <OwnerWardrobeModal
           mode="boutique"
           profile={progress.ownerProfile}
+          readingProfile={progress.readingProfile}
           starCoins={progress.starCoins}
           activeCat={activeCat}
           equippedCatAccessories={progress.equippedAccessories}

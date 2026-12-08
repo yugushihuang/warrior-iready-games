@@ -2,14 +2,18 @@ import {
   Award,
   BookOpen,
   Calendar,
+  FileText,
   Flame,
   Gift,
   Home,
+  Layers,
   Play,
+  SlidersHorizontal,
   Sparkles,
   Star,
+  Trophy,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   ACCESSORIES,
   ADVENTURE_LEVELS,
@@ -25,7 +29,12 @@ import {
   HERO_BANNER_IMG,
   REALMS,
 } from '../data/adventureData';
-import { computeAdaptiveProfile } from '../data/memoryEngine';
+import {
+  getChallengeRank,
+  getPracticeModeLabel,
+  getScoreBandLabel,
+  LearningPracticeMode,
+} from '../data/ireadyReadingBank';
 import { WarriorCat } from '../types';
 import { DressedCatPortrait } from './DressedCatPortrait';
 import { GameCardArt } from './GameCardArt';
@@ -36,6 +45,10 @@ interface AdventureMapViewProps {
   activeCat: WarriorCat;
   onStartLevel: (level: AdventureLevel) => void;
   onStartDailyChallenge: (level: AdventureLevel) => void;
+  onSwitchPracticeMode: (mode: LearningPracticeMode) => void;
+  onOpenReadingSetup: () => void;
+  onStartQuickPractice: () => void;
+  onStartLevelUpChallenge: () => void;
   onOpenMistakeDen: () => void;
   onOpenHouse: () => void;
   onOpenStudio: () => void;
@@ -47,12 +60,20 @@ export function AdventureMapView({
   activeCat,
   onStartLevel,
   onStartDailyChallenge,
+  onSwitchPracticeMode,
+  onOpenReadingSetup,
+  onStartQuickPractice,
+  onStartLevelUpChallenge,
   onOpenMistakeDen,
   onOpenHouse,
   onOpenStudio,
   onOpenWardrobe,
 }: AdventureMapViewProps) {
   const ownerName = progress.ownerProfile.name || 'Jessica';
+  const readingProfile = progress.readingProfile;
+  const challengeRank = getChallengeRank(readingProfile.challengeLevel);
+  const practicesDone = Math.min(2, readingProfile.practicesSinceChallenge);
+  const challengeReady = readingProfile.practicesSinceChallenge >= 2;
   // Suggest the first uncleared level in the Hero quick-play, while ALL 12 levels stay freely playable
   const nextRecommendedLevel =
     ADVENTURE_LEVELS.find((l) => !progress.completedLevels[l.id]) || ADVENTURE_LEVELS[0];
@@ -91,15 +112,6 @@ export function AdventureMapView({
     Object.keys(progress.masteredWords).length,
     Object.keys(progress.answeredSkillIds).length,
     Object.keys(progress.completedLevels).length
-  );
-
-  const adaptiveProfile = useMemo(
-    () =>
-      computeAdaptiveProfile(
-        progress.wordMemory,
-        Object.keys(progress.answeredSkillIds).length
-      ),
-    [progress.wordMemory, progress.answeredSkillIds]
   );
 
   const missedCount =
@@ -285,9 +297,9 @@ export function AdventureMapView({
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              i-Ready Est.{' '}
-              <span className="font-num font-bold text-[#d94b75]">
-                {adaptiveProfile.estimatedIReadyScore}
+              i-Ready{' '}
+              <span className="font-num font-bold text-[#1e7844]">
+                {readingProfile.ireadyScore}
               </span>
             </span>
             <span aria-hidden="true">·</span>
@@ -306,8 +318,139 @@ export function AdventureMapView({
               <span className="font-num font-bold text-[#292130]">
                 {Object.keys(progress.masteredWords).length}/{ALL_GATE_WORDS.length}
               </span>{' '}
-              Words Learned
+              Words ·{' '}
+              <span className="font-num font-bold text-[#1e7844]">
+                {Object.keys(readingProfile.completedPassageIds).length}
+              </span>{' '}
+              Passages
             </span>
+          </div>
+        </div>
+      </section>
+
+      {/* i-Ready Mode Switcher & Learn -> Take Challenge -> Level Up & Unlock Hub */}
+      <section
+        aria-label="i-Ready Practice Mode and Level-Up Challenge"
+        className="grid grid-cols-1 gap-4 lg:grid-cols-[1.2fr_1fr]"
+      >
+        {/* Left Card: Live i-Ready Score & 1-Tap Mode Switcher */}
+        <div className="flex flex-col justify-between rounded-3xl border border-[#e6dccf] bg-white p-5 shadow-xs">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="text-xs font-bold text-[#1e7844]">
+                i-Ready Reading Practice Mode
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+                <h2 className="font-display text-lg font-bold text-[#292130]">
+                  Score{' '}
+                  <span className="font-num text-[#1e7844]">{readingProfile.ireadyScore}</span>
+                </h2>
+                <span className="text-xs font-semibold text-[#5d5368]">
+                  · {getScoreBandLabel(readingProfile.ireadyScore)} · Applies to Games &amp; Cat Chat
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenReadingSetup}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#e6dccf] bg-[#faf6f0] px-3 py-1.5 text-xs font-bold text-[#292130] transition-colors hover:border-[#1e7844] hover:bg-[#eefaf3]"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[#1e7844]" />
+              {readingProfile.scoreConfigured ? 'Edit Score & Ladder' : 'Set My i-Ready Score'}
+            </button>
+          </div>
+
+          {/* 4-Way Segmented Mode Switcher */}
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              { id: 'informational' as const, label: 'Informational Text', Icon: FileText, color: '#1e7844' },
+              { id: 'literature' as const, label: 'Literature Reading', Icon: BookOpen, color: '#6d4c9c' },
+              { id: 'vocabulary' as const, label: 'Vocabulary', Icon: Sparkles, color: '#d94b75' },
+              { id: 'mixed' as const, label: 'All i-Ready Mix', Icon: Layers, color: '#b4690e' },
+            ].map(({ id, label, Icon, color }) => {
+              const active = readingProfile.practiceMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onSwitchPracticeMode(id)}
+                  className={`flex items-center gap-2 rounded-2xl border-2 px-3 py-2.5 text-left text-xs font-bold transition-all ${
+                    active
+                      ? 'border-[#1e7844] bg-[#eefaf3] text-[#14532d] shadow-2xs'
+                      : 'border-[#efe7dc] bg-[#faf6f0] text-[#5d5368] hover:border-[#d6cbbd] hover:bg-white'
+                  }`}
+                >
+                  <span
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white"
+                    style={{ backgroundColor: color }}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="leading-tight">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Right Card: Learn -> Take Challenge -> Level Up & Unlock! */}
+        <div
+          className={`flex flex-col justify-between rounded-3xl border-2 p-5 shadow-xs transition-colors ${
+            challengeReady
+              ? 'border-[#f59e0b] bg-gradient-to-br from-[#fffbeb] via-[#fffdf6] to-[#eefaf3]'
+              : 'border-[#e6dccf] bg-gradient-to-br from-[#f8f5ff] via-white to-[#f2faf5]'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#6d4c9c]">
+                <Trophy className="h-3.5 w-3.5 text-[#c98617]" />
+                Lv.{challengeRank.level} {challengeRank.title}
+              </div>
+              <div className="mt-0.5 text-sm font-bold text-[#292130]">
+                {challengeReady
+                  ? `Challenge Ready! Win to unlock ${challengeRank.unlockLabel}!`
+                  : `Next Unlock: ${challengeRank.unlockLabel} (+${challengeRank.rewardCoins} Coins)`}
+              </div>
+            </div>
+            <span className="font-num shrink-0 rounded-xl bg-white/90 px-2.5 py-1 text-xs font-bold text-[#1e7844] shadow-2xs">
+              {practicesDone}/2 Ready
+            </span>
+          </div>
+
+          {/* 2-Step Practice Readiness Bar */}
+          <div className="mt-3 flex items-center gap-2">
+            {[0, 1].map((idx) => (
+              <div
+                key={idx}
+                className={`h-2 flex-1 rounded-full transition-colors ${
+                  idx < practicesDone ? 'bg-[#1e7844]' : 'bg-[#e6dccf]'
+                }`}
+              />
+            ))}
+          </div>
+
+          <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onStartQuickPractice}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#1e7844]/35 bg-white px-4 py-2.5 text-xs font-bold text-[#14532d] transition-colors hover:bg-[#eefaf3]"
+            >
+              <BookOpen className="h-4 w-4 text-[#1e7844]" />
+              Practice {getPracticeModeLabel(readingProfile.practiceMode).split(' ')[0]}
+            </button>
+            <button
+              type="button"
+              onClick={onStartLevelUpChallenge}
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-transform active:scale-95 ${
+                challengeReady
+                  ? 'bg-[#c98617] hover:bg-[#a96e0e]'
+                  : 'bg-[#1e7844] hover:bg-[#166035]'
+              }`}
+            >
+              <Trophy className="h-4 w-4 text-[#fde68a]" />
+              Take Level-Up Challenge
+            </button>
           </div>
         </div>
       </section>
