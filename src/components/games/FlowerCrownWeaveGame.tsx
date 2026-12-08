@@ -19,7 +19,6 @@ interface BurrowSlot {
 }
 
 const BURROW_COUNT = 9;
-const SILENT_ROUND_MS = 60_000;
 
 export function FlowerCrownWeaveGame({
   level,
@@ -38,11 +37,21 @@ export function FlowerCrownWeaveGame({
   const finishedRef = useRef(false);
   const caughtRef = useRef(0);
   const timersRef = useRef<number[]>([]);
+  const finishTimerRef = useRef<number | null>(null);
 
   const clearTimers = () => {
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
   };
+
+  useEffect(() => {
+    return () => {
+      clearTimers();
+      if (finishTimerRef.current !== null) {
+        window.clearTimeout(finishTimerRef.current);
+      }
+    };
+  }, []);
 
   const finishRound = useCallback(
     (finalCaught: number) => {
@@ -53,17 +62,10 @@ export function FlowerCrownWeaveGame({
       playBattleSfx('victory');
       const stars =
         finalCaught >= goalCatch ? 3 : finalCaught >= Math.ceil(goalCatch * 0.55) ? 2 : 1;
-      window.setTimeout(() => onGoalReached(stars), 850);
+      finishTimerRef.current = window.setTimeout(() => onGoalReached(stars), 850);
     },
     [goalCatch, onGoalReached]
   );
-
-  // Silent 60s background pacing
-  useEffect(() => {
-    if (status !== 'playing') return;
-    const id = window.setTimeout(() => finishRound(caughtRef.current), SILENT_ROUND_MS);
-    return () => window.clearTimeout(id);
-  }, [status, finishRound]);
 
   // Lively Whack-a-Mouse pop-up scheduler!
   useEffect(() => {
@@ -153,6 +155,10 @@ export function FlowerCrownWeaveGame({
 
   const handleReset = () => {
     clearTimers();
+    if (finishTimerRef.current !== null) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
+    }
     finishedRef.current = false;
     caughtRef.current = 0;
     setCaught(0);

@@ -28,7 +28,6 @@ const MELODY_HZ = [
 ];
 
 const LANE_COLORS = ['#ec4899', '#8b5cf6', '#38bdf8', '#f59e0b'];
-const SILENT_ROUND_MS = 60_000;
 
 function playPianoNote(hz: number) {
   playPianoTone(hz);
@@ -47,6 +46,7 @@ export function MoonpoolRhythmGame({
   const [status, setStatus] = useState<'playing' | 'won'>('playing');
 
   const finishedRef = useRef(false);
+  const finishTimerRef = useRef<number | null>(null);
   const simRef = useRef({
     tiles: [] as PianoTile[],
     nextId: 1,
@@ -58,6 +58,14 @@ export function MoonpoolRhythmGame({
     started: false,
   });
 
+  useEffect(() => {
+    return () => {
+      if (finishTimerRef.current !== null) {
+        window.clearTimeout(finishTimerRef.current);
+      }
+    };
+  }, []);
+
   const finishRound = useCallback(
     (finalHits: number) => {
       if (finishedRef.current) return;
@@ -66,17 +74,10 @@ export function MoonpoolRhythmGame({
       playBattleSfx('victory');
       const stars =
         finalHits >= goalHits ? 3 : finalHits >= Math.ceil(goalHits * 0.55) ? 2 : 1;
-      window.setTimeout(() => onGoalReached(stars), 850);
+      finishTimerRef.current = window.setTimeout(() => onGoalReached(stars), 850);
     },
     [goalHits, onGoalReached]
   );
-
-  // Silent 60s background pacing
-  useEffect(() => {
-    if (status !== 'playing') return;
-    const id = window.setTimeout(() => finishRound(simRef.current.hits), SILENT_ROUND_MS);
-    return () => window.clearTimeout(id);
-  }, [status, finishRound]);
 
   const spawnTileAtY = (y: number) => {
     const s = simRef.current;
@@ -96,6 +97,10 @@ export function MoonpoolRhythmGame({
   };
 
   const resetGame = useCallback(() => {
+    if (finishTimerRef.current !== null) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
+    }
     finishedRef.current = false;
     simRef.current = {
       tiles: [],

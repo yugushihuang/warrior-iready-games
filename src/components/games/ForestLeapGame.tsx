@@ -34,8 +34,6 @@ interface Particle {
   life: number;
 }
 
-const SILENT_ROUND_MS = 60_000;
-
 export function ForestLeapGame({
   level,
   realm,
@@ -51,6 +49,7 @@ export function ForestLeapGame({
   const [status, setStatus] = useState<'playing' | 'won'>('playing');
 
   const finishedRef = useRef(false);
+  const finishTimerRef = useRef<number | null>(null);
   const stateRef = useRef({
     catY: 200,
     catVy: 0,
@@ -69,6 +68,14 @@ export function ForestLeapGame({
     ],
   });
 
+  useEffect(() => {
+    return () => {
+      if (finishTimerRef.current !== null) {
+        window.clearTimeout(finishTimerRef.current);
+      }
+    };
+  }, []);
+
   const finishRound = useCallback(
     (finalScore: number, finalHearts: number) => {
       if (finishedRef.current) return;
@@ -81,19 +88,10 @@ export function ForestLeapGame({
           : finalScore >= Math.ceil(level.targetCount * 0.6)
             ? 2
             : 1;
-      window.setTimeout(() => onGoalReached(stars), 850);
+      finishTimerRef.current = window.setTimeout(() => onGoalReached(stars), 850);
     },
     [level.targetCount, onGoalReached]
   );
-
-  // Silent 60-second background pacing (no visible timer)
-  useEffect(() => {
-    if (!started || status !== 'playing') return;
-    const id = window.setTimeout(() => {
-      finishRound(stateRef.current.score, stateRef.current.hearts);
-    }, SILENT_ROUND_MS);
-    return () => window.clearTimeout(id);
-  }, [started, status, finishRound]);
 
   const spawnBurst = (x: number, y: number, color: string, count = 10) => {
     const s = stateRef.current;
@@ -113,6 +111,10 @@ export function ForestLeapGame({
   };
 
   const resetGame = useCallback(() => {
+    if (finishTimerRef.current !== null) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
+    }
     finishedRef.current = false;
     stateRef.current = {
       catY: 200,

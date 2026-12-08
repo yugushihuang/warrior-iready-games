@@ -14,16 +14,25 @@ import denTowerOakImg from '../assets/images/den_tower_oak_1796535601486.jpg';
 import denToyMusicboxImg from '../assets/images/den_toy_musicbox_1796537016096.jpg';
 import kittenPencilBabyImg from '../assets/images/kitten_pencil_baby_1796708543095.jpg';
 import ownerJessicaImg from '../assets/images/owner_jessica_1796537477126.jpg';
-import sceneDiveJessicaImg from '../assets/images/scene_dive_jessica_1796708549688.jpg';
+import realDiveJessicaImg from '../assets/images/jessica_alpha_dive_1796759670637.jpg';
+import realJessicaPlayPoseImg from '../assets/images/jessica_pixar_play_1796712450880.jpg';
+import realJessicaStandPoseImg from '../assets/images/jessica_pixar_stand_1796712448129.jpg';
+import realSwimJessicaImg from '../assets/images/jessica_pdst_swim_1796759670572.jpg';
+import realWalkCatJessicaImg from '../assets/images/jessica_pixar_walk_1796712453019.jpg';
 import sceneGroomingSpaImg from '../assets/images/scene_grooming_spa_1796537483245.jpg';
 import sceneParkPicnicImg from '../assets/images/scene_park_picnic_1796537480121.jpg';
 import scenePetHospitalImg from '../assets/images/scene_pet_hospital_1796537479818.jpg';
 import scenePetShopImg from '../assets/images/scene_pet_shop_1796537479887.jpg';
-import sceneSwimJessicaImg from '../assets/images/scene_swim_jessica_1796708547264.jpg';
-import sceneWalkCatJessicaImg from '../assets/images/scene_walk_cat_jessica_1796708552807.jpg';
+
+const sceneDiveJessicaImg = realDiveJessicaImg;
+const sceneSwimJessicaImg = realSwimJessicaImg;
+const sceneWalkCatJessicaImg = realWalkCatJessicaImg;
 
 export const OWNER_JESSICA_IMG = ownerJessicaImg;
 export const BABY_KITTEN_IMG = kittenPencilBabyImg;
+export const REAL_JESSICA_STAND_IMG = realJessicaStandPoseImg;
+export const REAL_JESSICA_PLAY_IMG = realJessicaPlayPoseImg;
+export const GAME_PLAY_COST = 10;
 
 export type DenSceneId =
   | 'den'
@@ -76,98 +85,110 @@ export interface DenOutingScene {
 export const DEN_OUTING_SCENES: DenOutingScene[] = [
   {
     id: 'swim',
-    name: 'Swimming with Jessica',
-    shortName: 'Pool Swim',
+    name: 'PDST Swim Team with Jessica',
+    shortName: 'PDST Swim',
     emoji: '🏊',
-    subtitle: 'Splash and float in the sunny backyard pool right beside Jessica!',
+    subtitle: 'Train freestyle sprints, butterfly & 100m IM sets with Jessica and the PDST Swim Team!',
     image: sceneSwimJessicaImg,
     jessicaInScene: true,
-    jessicaGreeting: 'Come on in! The pool water is so warm and sparkly — hop in your float ring!',
-    catSpot: { x: 0.76, y: 0.70 },
+    jessicaGreeting: 'Caps on, goggles down! Ready for our PDST Swim Team main set?',
+    catSpot: { x: 0.78, y: 0.79 },
     actions: [
       {
-        id: 'swim_splash',
-        emoji: '🌊',
-        label: 'Float Ring Splash',
+        id: 'pdst_50free',
+        emoji: '🏊',
+        label: '50m Free Sprint',
         cost: 6,
         joyGain: 24,
         cleanGain: 22,
         bondXp: 6,
-        effect: 'bubbles',
-        jessicaLine: 'Splash, splash! Look at all those sparkling rainbow drops!',
-        catReply: 'Purrrr! Floating next to Jessica in the warm sunshine is the best!',
+        effect: 'play',
+        jessicaLine: 'Streamline off the block! Fast high-elbow freestyle and crisp flip turn — go PDST!',
+        catReply: 'Zoom! New personal best split on the PDST pace clock!',
       },
       {
-        id: 'swim_race',
-        emoji: '🏊',
-        label: 'Pool Swim Race',
+        id: 'pdst_50fly',
+        emoji: '🦋',
+        label: '50m Butterfly',
         cost: 7,
         joyGain: 28,
         energyGain: -4,
         cleanGain: 20,
         bondXp: 7,
-        effect: 'play',
-        jessicaLine: 'Ready, set, paddle! Let’s swim across the pool together!',
-        catReply: 'Paddle, paddle! Look how fast my fluffy paws can swim!',
+        effect: 'bubbles',
+        jessicaLine: 'Two-beat dolphin kick, chin low, drive the arms! Awesome PDST butterfly rhythm!',
+        catReply: 'Whoosh! Smooth underwater dolphin kicks across the racing lane!',
       },
       {
-        id: 'swim_toy',
-        emoji: '🫧',
-        label: 'Bubble Water Toss',
-        cost: 5,
-        joyGain: 22,
-        bondXp: 5,
+        id: 'pdst_100im',
+        emoji: '⏱️',
+        label: '100m IM Relay',
+        cost: 8,
+        joyGain: 30,
+        bondXp: 8,
         effect: 'dance',
-        jessicaLine: 'Catch the water bubbles! You’re the bravest swimming kitty ever!',
-        catReply: 'Meow! Pop, pop — let’s splash some more, Jessica!',
+        jessicaLine: 'Fly, Back, Breast, Free! Strong walls and fast finish for PDST Swim Team!',
+        catReply: 'Touch the pad! PDST Swim Team cheered our fastest IM relay split!',
       },
     ],
   },
   {
     id: 'dive',
-    name: 'Diving with Jessica',
-    shortName: 'Diving Board',
-    emoji: '💦',
-    subtitle: 'Bounce off the sunny diving board and make giant splashes with Jessica!',
+    name: 'Alpha Diving with Jessica',
+    shortName: 'Alpha Diving',
+    emoji: '🏅',
+    subtitle: 'Practice official 201C, 104C, 103C & 401B springboard dives with Alpha Diving!',
     image: sceneDiveJessicaImg,
     jessicaInScene: true,
-    jessicaGreeting: 'One, two, three — let’s jump off the diving board together! Big splash!',
-    catSpot: { x: 0.63, y: 0.80 },
+    jessicaGreeting: 'Step up to the 1m Duraflex board! Let’s hit our hurdle and rip our Alpha Diving list!',
+    catSpot: { x: 0.76, y: 0.78 },
     actions: [
       {
-        id: 'dive_cannonball',
-        emoji: '💦',
-        label: 'Cannonball Splash',
-        cost: 7,
-        joyGain: 28,
-        cleanGain: 25,
+        id: 'dive_201c',
+        emoji: '🔄',
+        label: '201C · Back Tuck',
+        cost: 6,
+        joyGain: 26,
+        cleanGain: 22,
+        bondXp: 7,
+        effect: 'play',
+        jessicaLine: '201C Back Dive Tuck (DD 1.5)! Tall arm swing, lift off the board, tight tuck, RIP entry!',
+        catReply: 'SPLASHLESS RIP! The Alpha Diving judges flashed 9.0s on our 201C!',
+      },
+      {
+        id: 'dive_104c',
+        emoji: '🌀',
+        label: '104C · Fwd 2 Tuck',
+        cost: 8,
+        joyGain: 34,
+        bondXp: 9,
+        effect: 'dance',
+        jessicaLine: '104C Forward Double Somersault Tuck (DD 2.2)! Big hurdle, fast spin, spot the water, RIP!',
+        catReply: 'DOUBLE SOMERSAULT NAILED! Straight vertical rip entry — 9.5 from the judges!',
+      },
+      {
+        id: 'dive_103c',
+        emoji: '🤸',
+        label: '103C · Fwd 1½ Tuck',
+        cost: 6,
+        joyGain: 26,
+        cleanGain: 20,
         bondXp: 7,
         effect: 'bubbles',
-        jessicaLine: 'WOOHOO! What a giant sparkly cannonball splash!',
-        catReply: 'SPLASH! Did you see how high those water drops flew, Jessica?!',
+        jessicaLine: '103C Forward 1½ Somersaults Tuck (DD 1.6)! Kick out tall and punch straight into the bubbles!',
+        catReply: 'Clean 103C head-first rip! Zero splash in the Alpha Diving well!',
       },
       {
-        id: 'dive_flip',
-        emoji: '🤸',
-        label: 'Team Dive Flip',
-        cost: 8,
-        joyGain: 32,
+        id: 'dive_401b',
+        emoji: '📐',
+        label: '401B · Inward Pike',
+        cost: 7,
+        joyGain: 28,
+        energyGain: 6,
         bondXp: 8,
-        effect: 'dance',
-        jessicaLine: '10 out of 10! That was the coolest Warrior Cat dive ever!',
-        catReply: 'Boing! Flipping through the summer air with Jessica is SO fun!',
-      },
-      {
-        id: 'dive_highfive',
-        emoji: '🌊',
-        label: 'Splash High-Five',
-        cost: 5,
-        joyGain: 20,
-        energyGain: 12,
-        bondXp: 5,
-        effect: 'play',
-        jessicaLine: 'High-five, best friend! Let’s climb back up and dive again!',
-        catReply: 'Paw-five! Let’s do one more big jump into the blue water!',
+        effect: 'heal',
+        jessicaLine: '401B Inward Dive Pike (DD 1.5)! Sharp folded pike, snap open vertical, toes pointed!',
+        catReply: 'So crisp! Alpha Diving coach gave our 401B Inward Pike a huge cheer!',
       },
     ],
   },
@@ -180,7 +201,7 @@ export const DEN_OUTING_SCENES: DenOutingScene[] = [
     image: sceneWalkCatJessicaImg,
     jessicaInScene: true,
     jessicaGreeting: 'What a sunny afternoon for our cat walk! Look at all the pink blossoms!',
-    catSpot: { x: 0.65, y: 0.85 },
+    catSpot: { x: 0.68, y: 0.83 },
     actions: [
       {
         id: 'walk_stroll',

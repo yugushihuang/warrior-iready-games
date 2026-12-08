@@ -2034,11 +2034,44 @@ export function pickReadingPassage(
 export function pickMiniReadingChat(
   genre: 'informational' | 'literature',
   score: number,
-  nonce: number
+  nonce: number,
+  excludeIds?: string[]
 ): MiniReadingChatItem {
   const band = getScoreBand(score);
+  const excluded = new Set(excludeIds || []);
   const sameGenre = MINI_READING_CHATS.filter((c) => c.genre === genre);
-  const exactBand = sameGenre.filter((c) => c.band === band);
-  const pool = exactBand.length > 0 ? exactBand : sameGenre;
+  // Sort same-genre items by closest band first so Band 1/3 never get stuck on a single item!
+  const sortedSameGenre = [...sameGenre].sort(
+    (a, b) => Math.abs(a.band - band) - Math.abs(b.band - band)
+  );
+  const freshSameGenre = sortedSameGenre.filter((c) => !excluded.has(c.id));
+  if (freshSameGenre.length > 0) {
+    return freshSameGenre[Math.abs(nonce) % freshSameGenre.length];
+  }
+  const freshAny = MINI_READING_CHATS.filter((c) => !excluded.has(c.id));
+  if (freshAny.length > 0) {
+    return freshAny[Math.abs(nonce) % freshAny.length];
+  }
+  const pool = sortedSameGenre.length > 0 ? sortedSameGenre : MINI_READING_CHATS;
   return pool[Math.abs(nonce) % pool.length];
+}
+
+export function pickReplacementMiniReading(
+  genre: 'informational' | 'literature',
+  score: number,
+  usedIds: Set<string>,
+  nonce: number,
+  lastFailedId?: string
+): MiniReadingChatItem {
+  if (usedIds.size >= MINI_READING_CHATS.length) {
+    usedIds.clear();
+    if (lastFailedId) usedIds.add(lastFailedId);
+  }
+  const excludeList = Array.from(usedIds);
+  if (lastFailedId && !usedIds.has(lastFailedId)) {
+    excludeList.push(lastFailedId);
+  }
+  const chosen = pickMiniReadingChat(genre, score, nonce, excludeList);
+  usedIds.add(chosen.id);
+  return chosen;
 }

@@ -12,7 +12,6 @@ interface TreasureHuntGameProps {
 
 const GRID_W = 16;
 const GRID_H = 12;
-const SILENT_ROUND_MS = 60_000;
 
 interface Point {
   x: number;
@@ -37,6 +36,7 @@ export function TreasureHuntGame({ level, realm, onGoalReached, onExit }: Treasu
   const [status, setStatus] = useState<'playing' | 'won'>('playing');
 
   const finishedRef = useRef(false);
+  const finishTimerRef = useRef<number | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const simRef = useRef({
@@ -53,6 +53,14 @@ export function TreasureHuntGame({ level, realm, onGoalReached, onExit }: Treasu
     stepAcc: 0,
   });
 
+  useEffect(() => {
+    return () => {
+      if (finishTimerRef.current !== null) {
+        window.clearTimeout(finishTimerRef.current);
+      }
+    };
+  }, []);
+
   const finishRound = useCallback(
     (score: number) => {
       if (finishedRef.current) return;
@@ -60,17 +68,10 @@ export function TreasureHuntGame({ level, realm, onGoalReached, onExit }: Treasu
       setStatus('won');
       playBattleSfx('victory');
       const stars = score >= goalBerries ? 3 : score >= Math.ceil(goalBerries * 0.5) ? 2 : 1;
-      window.setTimeout(() => onGoalReached(stars), 850);
+      finishTimerRef.current = window.setTimeout(() => onGoalReached(stars), 850);
     },
     [goalBerries, onGoalReached]
   );
-
-  // Silent 60s background pacing
-  useEffect(() => {
-    if (status !== 'playing') return;
-    const id = window.setTimeout(() => finishRound(simRef.current.eaten), SILENT_ROUND_MS);
-    return () => window.clearTimeout(id);
-  }, [status, finishRound]);
 
   const setDirection = useCallback((dx: number, dy: number) => {
     const s = simRef.current;
@@ -80,6 +81,10 @@ export function TreasureHuntGame({ level, realm, onGoalReached, onExit }: Treasu
   }, []);
 
   const resetGame = () => {
+    if (finishTimerRef.current !== null) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
+    }
     finishedRef.current = false;
     const startSnake = [
       { x: 7, y: 6 },

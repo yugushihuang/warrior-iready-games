@@ -29,6 +29,7 @@ import {
   HERO_BANNER_IMG,
   REALMS,
 } from '../data/adventureData';
+import { GAME_PLAY_COST } from '../data/catHouseData';
 import {
   getChallengeRank,
   getPracticeModeLabel,
@@ -220,12 +221,21 @@ export function AdventureMapView({
               )}
             </p>
 
-            {/* Primary Play Action + Active Cat Studio Shortcut */}
-            <div className="mt-5 flex flex-wrap items-center gap-3.5">
+            {/* Primary Study-for-Coins + Play Game + Studio Shortcuts */}
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={onStartQuickPractice}
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-2xl bg-[#1e7844] px-6 py-3.5 text-base font-bold text-white shadow-md transition-transform hover:bg-[#166035] active:scale-95"
+              >
+                <BookOpen className="h-5 w-5 text-[#fde68a]" />
+                Study i-Ready (+25 Coins)
+              </button>
+
               <button
                 type="button"
                 onClick={handleHeroPlay}
-                className={`inline-flex items-center gap-2.5 whitespace-nowrap rounded-2xl px-7 py-3.5 text-base font-bold text-white shadow-md transition-transform active:scale-95 ${
+                className={`inline-flex items-center gap-2 whitespace-nowrap rounded-2xl px-6 py-3.5 text-base font-bold text-white shadow-md transition-transform active:scale-95 ${
                   playMode === 'daily'
                     ? 'bg-[#6d4c9c] hover:bg-[#593c82]'
                     : 'bg-[#d94b75] hover:bg-[#be3b62]'
@@ -233,10 +243,8 @@ export function AdventureMapView({
               >
                 <Play className="h-5 w-5 fill-current" />
                 {playMode === 'daily'
-                  ? dailyDoneToday
-                    ? 'Replay Daily Challenge'
-                    : 'Play Daily Challenge'
-                  : `Play ${featuredLevel.title}`}
+                  ? `Play Daily (${GAME_PLAY_COST}c)`
+                  : `Play ${featuredLevel.title} (${GAME_PLAY_COST}c)`}
               </button>
 
               <button
@@ -434,10 +442,10 @@ export function AdventureMapView({
             <button
               type="button"
               onClick={onStartQuickPractice}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#1e7844]/35 bg-white px-4 py-2.5 text-xs font-bold text-[#14532d] transition-colors hover:bg-[#eefaf3]"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#1e7844]/40 bg-[#eefaf3] px-4 py-2.5 text-xs font-bold text-[#14532d] transition-colors hover:bg-[#dcfce7]"
             >
               <BookOpen className="h-4 w-4 text-[#1e7844]" />
-              Practice {getPracticeModeLabel(readingProfile.practiceMode).split(' ')[0]}
+              Study {getPracticeModeLabel(readingProfile.practiceMode).split(' ')[0]} (+25c)
             </button>
             <button
               type="button"
@@ -449,7 +457,7 @@ export function AdventureMapView({
               }`}
             >
               <Trophy className="h-4 w-4 text-[#fde68a]" />
-              Take Level-Up Challenge
+              Level-Up Challenge (+{challengeRank.rewardCoins}c)
             </button>
           </div>
         </div>
@@ -571,7 +579,7 @@ export function AdventureMapView({
                   <div className="mt-4 flex items-center justify-between gap-3 border-t border-[#f2eadf] pt-3">
                     <div className="min-w-0 text-xs text-[#736780]">
                       <span className="font-num font-bold text-[#b4690e]">
-                        +{level.rewardCoins} Coins
+                        {GAME_PLAY_COST} Coins to Play
                       </span>
                       {(accReward || kitReward) && (
                         <>
@@ -579,7 +587,7 @@ export function AdventureMapView({
                             ·
                           </span>
                           <span className="truncate font-medium text-[#4a3f55]">
-                            {accReward?.name || kitReward?.name}
+                            Wins {accReward?.name || kitReward?.name}
                           </span>
                         </>
                       )}
@@ -587,7 +595,7 @@ export function AdventureMapView({
 
                     <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#d94b75] px-4 py-2 text-xs font-bold text-white transition-colors group-hover:bg-[#be3b62]">
                       <Play className="h-3.5 w-3.5 fill-current" />
-                      {stars > 0 ? 'Play Again' : 'Play'}
+                      {stars > 0 ? `Play (${GAME_PLAY_COST}c)` : `Play (${GAME_PLAY_COST}c)`}
                     </span>
                   </div>
                 </div>

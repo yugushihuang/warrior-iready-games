@@ -191,10 +191,12 @@ export function CatChatQuizModal({
   const [wrongSentences, setWrongSentences] = useState<number[]>([]);
   const [selectedSentenceIdx, setSelectedSentenceIdx] = useState<number | null>(null);
   const [solved, setSolved] = useState(false);
+  const [failedOut, setFailedOut] = useState(false);
   const [readingLock, setReadingLock] = useState(true);
   const [hintPause, setHintPause] = useState(false);
   const readTimerRef = useRef<number | null>(null);
   const hintTimerRef = useRef<number | null>(null);
+  const seenIdsRef = useRef<string[]>([]);
 
   const question: ChatQuestion = useMemo(() => {
     // Choose question type matching user's active i-Ready Practice Mode!
@@ -220,7 +222,7 @@ export function CatChatQuizModal({
     const catLead = getSceneLead(sceneId, activeCat.name, isBabyKitten, ownerName, isReading);
 
     if (targetType === 'informational' || targetType === 'literature') {
-      const item = pickMiniReadingChat(targetType, ireadyScore, roundNonce);
+      const item = pickMiniReadingChat(targetType, ireadyScore, roundNonce, seenIdsRef.current);
       const passageText = item.sentences.join(' ');
       if (item.kind === 'tap_sentence') {
         return {
@@ -254,8 +256,17 @@ export function CatChatQuizModal({
     }
 
     if (targetType === 'word') {
-      const unmastered = ALL_GATE_WORDS.filter((w) => !progress.masteredWords[w.id]);
-      const pool = unmastered.length > 0 ? unmastered : ALL_GATE_WORDS;
+      const seenSet = new Set(seenIdsRef.current);
+      const unmasteredFresh = ALL_GATE_WORDS.filter(
+        (w) => !progress.masteredWords[w.id] && !seenSet.has(w.id)
+      );
+      const anyFresh = ALL_GATE_WORDS.filter((w) => !seenSet.has(w.id));
+      const pool =
+        unmasteredFresh.length > 0
+          ? unmasteredFresh
+          : anyFresh.length > 0
+            ? anyFresh
+            : ALL_GATE_WORDS;
       const wordObj = pool[Math.floor(Math.random() * pool.length)];
       const useCloze = Math.random() < 0.45 && wordObj.distractorWords.length === 3;
 
@@ -292,10 +303,17 @@ export function CatChatQuizModal({
       };
     }
 
-    const unanswered = ALL_IREADY_SKILL_QUESTIONS.filter(
-      (q) => !progress.answeredSkillIds[q.id]
+    const seenSet = new Set(seenIdsRef.current);
+    const unansweredFresh = ALL_IREADY_SKILL_QUESTIONS.filter(
+      (q) => !progress.answeredSkillIds[q.id] && !seenSet.has(q.id)
     );
-    const pool = unanswered.length > 0 ? unanswered : ALL_IREADY_SKILL_QUESTIONS;
+    const anyFreshSkills = ALL_IREADY_SKILL_QUESTIONS.filter((q) => !seenSet.has(q.id));
+    const pool =
+      unansweredFresh.length > 0
+        ? unansweredFresh
+        : anyFreshSkills.length > 0
+          ? anyFreshSkills
+          : ALL_IREADY_SKILL_QUESTIONS;
     const skillObj = pool[Math.floor(Math.random() * pool.length)];
     return {
       kind: 'skill',
@@ -326,10 +344,17 @@ export function CatChatQuizModal({
     setWrongAttempts([]);
     setWrongSentences([]);
     setSolved(false);
+    setFailedOut(false);
     readTimerRef.current = window.setTimeout(() => {
       setReadingLock(false);
     }, 1150);
   }, [roundNonce, practiceMode]);
+
+  useEffect(() => {
+    if (!seenIdsRef.current.includes(question.id)) {
+      seenIdsRef.current = [...seenIdsRef.current, question.id].slice(-12);
+    }
+  }, [question.id]);
 
   useEffect(() => {
     return () => {
@@ -347,10 +372,20 @@ export function CatChatQuizModal({
     }, 2000);
   };
 
+  const lockOutTwoStrikes = () => {
+    if (hintTimerRef.current !== null) {
+      window.clearTimeout(hintTimerRef.current);
+      hintTimerRef.current = null;
+    }
+    setHintPause(false);
+    setFailedOut(true);
+  };
+
   const handleSelectOption = (option: string) => {
     if (
       question.kind === 'reading_tap' ||
       solved ||
+      failedOut ||
       readingLock ||
       hintPause ||
       wrongAttempts.includes(option)
@@ -376,13 +411,18 @@ export function CatChatQuizModal({
       });
     } else {
       playBattleSfx('hurt');
-      setWrongAttempts((prev) => [...prev, option]);
-      triggerHintPause();
+      const nextWrong = [...wrongAttempts, option];
+      setWrongAttempts(nextWrong);
       if (question.kind === 'word' || question.kind === 'skill') {
         onRecordMistake(
           question.kind === 'word' ? question.id : undefined,
           question.kind === 'skill' ? question.id : undefined
         );
+      }
+      if (nextWrong.length >= 2) {
+        lockOutTwoStrikes();
+      } else {
+        triggerHintPause();
       }
     }
   };
@@ -392,6 +432,7 @@ export function CatChatQuizModal({
       question.kind !== 'reading_tap' ||
       selectedSentenceIdx === null ||
       solved ||
+      failedOut ||
       readingLock ||
       hintPause
     ) {
@@ -409,11 +450,16 @@ export function CatChatQuizModal({
       });
     } else {
       playBattleSfx('hurt');
-      setWrongSentences((prev) =>
-        prev.includes(selectedSentenceIdx) ? prev : [...prev, selectedSentenceIdx]
-      );
+      const nextWrong = wrongSentences.includes(selectedSentenceIdx)
+        ? wrongSentences
+        : [...wrongSentences, selectedSentenceIdx];
+      setWrongSentences(nextWrong);
       setSelectedSentenceIdx(null);
-      triggerHintPause();
+      if (nextWrong.length >= 2) {
+        lockOutTwoStrikes();
+      } else {
+        triggerHintPause();
+      }
     }
   };
 
@@ -549,10 +595,10 @@ export function CatChatQuizModal({
                 {question.kind === 'reading_tap' ? (
                   <div className="space-y-1.5">
                     {question.readingItem.sentences.map((sent, idx) => {
-                      const isRight = solved && idx === question.correctSentenceIndex;
+                      const isRight = (solved || failedOut) && idx === question.correctSentenceIndex;
                       const isWrong = wrongSentences.includes(idx);
                       const isSelected = selectedSentenceIdx === idx;
-                      const disabled = solved || readingLock || hintPause || isWrong;
+                      const disabled = solved || failedOut || readingLock || hintPause || isWrong;
                       return (
                         <button
                           key={idx}
@@ -569,7 +615,7 @@ export function CatChatQuizModal({
                                 ? 'border-transparent bg-[#ece5d7] text-[#9c9282] line-through opacity-65'
                                 : isSelected
                                   ? 'border-[#f59e0b] bg-[#fef3c7] font-semibold text-[#292130]'
-                                  : readingLock || hintPause
+                                  : !failedOut && (readingLock || hintPause)
                                     ? 'cursor-wait border-transparent bg-white/50 text-[#6d6278]'
                                     : 'border-transparent bg-white/85 text-[#221d1a] hover:border-[#1e7844]/40 hover:bg-[#fffef9]'
                           }`}
@@ -606,19 +652,20 @@ export function CatChatQuizModal({
             </div>
           )}
 
-          {/* Gentle Cat Hint if wrong attempt */}
-          {totalWrongs > 0 && !solved && (
+          {/* Gentle Cat Hint after 1st wrong attempt (1 try left!) */}
+          {totalWrongs === 1 && !solved && !failedOut && (
             <div className="mt-3 rounded-2xl border border-[#f59e0b]/40 bg-[#fffbeb] px-4 py-2.5 text-xs font-semibold text-[#92400e]">
-              🐾 {activeCat.name} whispers: “{question.hint}”
+              🐾 <strong>1 try left!</strong> {activeCat.name} whispers: “{question.hint}”
               {hintPause
                 ? ' Read this clue first — try again in a moment!'
-                : ` Try another answer, ${ownerName}!`}
+                : ` Think carefully, ${ownerName}!`}
             </div>
           )}
 
           {/* Action area: Either "Check My Sentence" for tap_sentence OR Choice buttons */}
           {question.kind === 'reading_tap' ? (
-            !solved && (
+            !solved &&
+            !failedOut && (
               <div className="mt-4">
                 <button
                   type="button"
@@ -637,13 +684,13 @@ export function CatChatQuizModal({
             <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {question.options.map((opt) => {
                 const isWrong = wrongAttempts.includes(opt);
-                const isRight = solved && opt === question.correctAnswer;
-                const isPaused = !solved && !isWrong && (readingLock || hintPause);
+                const isRight = (solved || failedOut) && opt === question.correctAnswer;
+                const isPaused = !solved && !failedOut && !isWrong && (readingLock || hintPause);
                 return (
                   <button
                     key={opt}
                     type="button"
-                    disabled={solved || isWrong || readingLock || hintPause}
+                    disabled={solved || failedOut || isWrong || readingLock || hintPause}
                     onClick={() => handleSelectOption(opt)}
                     className={`flex min-h-[52px] items-center justify-between gap-2 rounded-2xl border-2 px-4 py-3 text-left text-sm font-bold transition-all active:scale-[0.99] ${
                       isRight
@@ -660,6 +707,27 @@ export function CatChatQuizModal({
                   </button>
                 );
               })}
+            </div>
+          )}
+
+          {/* 2-Strike Lockout -> Must Answer a Brand-New Question! */}
+          {failedOut && (
+            <div className="mt-4 rounded-2xl border border-[#fda4af] bg-[#fff1f2] p-4">
+              <div className="text-sm font-bold text-[#9f1239]">
+                2 wrong tries — read the highlighted right answer above, then try a brand-new question!
+              </div>
+              <div className="mt-1 text-xs font-semibold text-[#881337]">
+                {question.explanation}
+              </div>
+              <div className="mt-3.5">
+                <button
+                  type="button"
+                  onClick={handleNextChat}
+                  className="w-full whitespace-nowrap rounded-xl bg-[#be123c] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#9f1239]"
+                >
+                  Answer a New Question →
+                </button>
+              </div>
             </div>
           )}
 

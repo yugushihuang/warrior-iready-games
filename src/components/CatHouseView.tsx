@@ -14,6 +14,7 @@ import {
   Move,
   Palette,
   RotateCcw,
+  Scissors,
   Shirt,
   SlidersHorizontal,
   Sparkles,
@@ -62,6 +63,7 @@ import { playBattleSfx } from '../utils/audioAndIcon';
 import { CatAvatar } from './CatAvatar';
 import { CatChatQuizModal } from './CatChatQuizModal';
 import { CatHouse3DCanvas, PetActionTrigger } from './CatHouse3DCanvas';
+import { InteractiveHairSalonModal, SalonSubject } from './InteractiveHairSalonModal';
 import { OwnerAvatar } from './OwnerAvatar';
 
 interface CatHouseViewProps {
@@ -102,6 +104,7 @@ interface CatHouseViewProps {
   onStartLevelUpChallenge?: () => void;
   onEarnCoinsStudy?: () => void;
   onResetCatToKitten?: () => void;
+  onSalonComplete?: (xpEarned: number, subject: SalonSubject) => void;
 }
 
 type CravingKind = 'eat' | 'play' | 'brush' | 'nap';
@@ -196,6 +199,7 @@ export function CatHouseView({
   onStartLevelUpChallenge,
   onEarnCoinsStudy,
   onResetCatToKitten,
+  onSalonComplete,
 }: CatHouseViewProps) {
   const { catHouse, ownerProfile, readingProfile } = progress;
   const ownerName = ownerProfile.name || 'Jessica';
@@ -246,6 +250,7 @@ export function CatHouseView({
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [growthPopup, setGrowthPopup] = useState<GrowthStageInfo | null>(null);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
+  const [salonSubject, setSalonSubject] = useState<SalonSubject | null>(null);
 
   const currentOuting =
     activeScene === 'den' ? null : DEN_OUTING_SCENES.find((s) => s.id === activeScene) || null;
@@ -430,9 +435,12 @@ export function CatHouseView({
     }
   };
 
-  const handleBrush = () => {
+  const handleBrush = (subject: SalonSubject = 'cat') => {
     if (progress.starCoins < DEN_CARE_COSTS.groom) {
-      promptNeedCoins('Cozy Fur Grooming', DEN_CARE_COSTS.groom);
+      promptNeedCoins(
+        subject === 'jessica' ? `${ownerName}’s Hair Salon` : 'Interactive Fur & Hair Salon',
+        DEN_CARE_COSTS.groom
+      );
       return;
     }
     setOpenTray(null);
@@ -441,11 +449,12 @@ export function CatHouseView({
     onBrushPet();
     const bonus = checkCravingBonus('brush');
     setActionTrigger({ id: Date.now(), type: 'brush' });
+    setSalonSubject(subject);
     showBubble(
       activeCat.name,
       bonus
-        ? 'Purrrr... my coat is glowing and so soft!'
-        : 'Purrrrr... my fur feels so soft and shiny!'
+        ? 'Purrrr... time for a real haircut, shampoo & styling!'
+        : `Yay! Cut, wash, blow-dry & style with ${ownerName}!`
     );
   };
 
@@ -545,7 +554,7 @@ export function CatHouseView({
     }
     playBattleSfx(action.healsIllness || action.healsMuddy ? 'victory' : 'correct');
     onOutingAction(currentOuting.name, action, activeCat.name);
-    setActionTrigger({ id: Date.now(), type: action.effect });
+    setActionTrigger({ id: Date.now(), type: action.effect, actionId: action.id });
     setJessicaSpeech(personalizeOwnerText(action.jessicaLine, ownerName));
 
     let extraSuffix = ` (+${action.bondXp} XP)`;
@@ -560,6 +569,12 @@ export function CatHouseView({
       activeCat.name,
       `${personalizeOwnerText(action.catReply, ownerName)}${extraSuffix}`
     );
+    if (
+      currentOuting.id === 'spa' &&
+      (action.id === 'spa_bubbles' || action.id === 'spa_towel')
+    ) {
+      setSalonSubject('cat');
+    }
   };
 
   const handleChatAnswerCorrect = (opts: {
@@ -626,18 +641,26 @@ export function CatHouseView({
           catGrowthScale={growth.current.catScale}
           activeEventKind={activeEvent?.kind || null}
           activeCat={activeCat}
+          ownerProfile={ownerProfile}
           equipped={progress.equippedAccessories}
           activeKit={activeKit}
           guestCats={guestCats}
           actionTrigger={actionTrigger}
           onPetCat={handle3DPetTap}
+          onTapOwner={() => {
+            playBattleSfx('correct');
+            setJessicaSpeech(
+              `Come here, ${activeCat.name}! Let’s cuddle and play together!`
+            );
+            showBubble(activeCat.name, `Purrrr! I love playing with ${ownerName}!`);
+          }}
           onMoveDecor={(slot, pos) => {
             playBattleSfx('jump');
             onMoveDecor(slot, pos);
           }}
           onInteractDecor={(slot, itemId) => {
             playBattleSfx('correct');
-            onPlayWithPet();
+            onPetCat();
             if (slot === 'tower') {
               showBubble(activeCat.name, 'Look at me up on my lookout perch!');
             } else if (slot === 'bed') {
@@ -684,7 +707,7 @@ export function CatHouseView({
 
         {/* FLOATING TOP DEN HEADER: Live Owner Avatar (click to style!) + Growth Progress + Story + Counters */}
         <div className="pointer-events-none absolute top-3 right-3 left-3 z-10 flex flex-wrap items-center justify-between gap-2 sm:top-4 sm:right-5 sm:left-5">
-          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-white/65 bg-[#fff9f2]/88 py-1.5 pr-3.5 pl-2 shadow-[0_8px_24px_rgba(26,15,9,0.22)] backdrop-blur-md">
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-white/75 bg-[#fff9f2]/95 py-1.5 pr-3.5 pl-2 shadow-[0_8px_24px_rgba(26,15,9,0.22)]">
             <button
               type="button"
               onClick={onOpenWardrobe}
@@ -708,7 +731,7 @@ export function CatHouseView({
               <div className="mt-0.5 flex items-center gap-2.5">
                 <h1 className="font-display text-sm font-bold leading-tight text-[#292130] sm:text-base">
                   {currentOuting
-                    ? `${currentOuting.emoji} ${currentOuting.name}`
+                    ? `${currentOuting.emoji} ${personalizeOwnerText(currentOuting.name, ownerName)}`
                     : `${ownerName} & ${activeCat.name}`}
                 </h1>
                 <span className="inline-flex h-2 w-16 overflow-hidden rounded-full bg-[#e6d9c9] sm:w-20">
@@ -726,14 +749,14 @@ export function CatHouseView({
                 setOpenTray(null);
                 setOpenModal('diary');
               }}
-              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#e3d5c5] bg-white/85 px-2.5 py-1 text-xs font-bold text-[#6d4c9c] transition-colors hover:border-[#6d4c9c]/50 hover:bg-white"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#e3d5c5] bg-white/95 px-2.5 py-1 text-xs font-bold text-[#6d4c9c] transition-colors hover:border-[#6d4c9c]/50 hover:bg-white"
             >
               <BookOpen className="h-3.5 w-3.5" />
               Story
             </button>
           </div>
 
-          <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-white/65 bg-[#fff9f2]/88 px-3.5 py-1.5 text-xs font-bold shadow-[0_8px_24px_rgba(26,15,9,0.22)] backdrop-blur-md sm:gap-2 sm:text-sm">
+          <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-white/75 bg-[#fff9f2]/95 px-3.5 py-1.5 text-xs font-bold shadow-[0_8px_24px_rgba(26,15,9,0.22)] sm:gap-2 sm:text-sm">
             <span className="inline-flex items-center gap-1 text-[#d94b75]">
               <Heart className="h-4 w-4 fill-current" />
               <span className="font-num">{catHouse.petHearts}</span>
@@ -790,9 +813,18 @@ export function CatHouseView({
             </button>
             <button
               type="button"
+              onClick={() => handleBrush('jessica')}
+              title={`Open Real Hair Salon (${DEN_CARE_COSTS.groom} Coins)`}
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#d94b75] px-3 py-1 text-xs font-bold text-white shadow-xs transition-transform hover:bg-[#be3b62] active:scale-95"
+            >
+              <Scissors className="h-3.5 w-3.5 text-[#fde68a]" />
+              <span className="hidden sm:inline">Salon</span>
+            </button>
+            <button
+              type="button"
               onClick={handleSnapPhoto}
               aria-label="Take Den photo"
-              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#e3d5c5] bg-white/85 px-2.5 py-1 text-xs font-bold text-[#292130] transition-colors hover:border-[#d94b75]/50 hover:bg-white"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#e3d5c5] bg-white/95 px-2.5 py-1 text-xs font-bold text-[#292130] transition-colors hover:border-[#d94b75]/50 hover:bg-white"
             >
               <Camera className="h-3.5 w-3.5 text-[#6d4c9c]" />
               <span className="hidden sm:inline">Photo</span>
@@ -810,9 +842,9 @@ export function CatHouseView({
 
         {/* FLOATING TOP-CENTER BANNER: Arrange Mode / Feather Wand / Active Care Event / Speech / Chat Invite / Craving */}
         {activeScene === 'den' && arrangeMode ? (
-          <div className="absolute top-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-full border-2 border-[#facc15] bg-[#292130]/90 px-4 py-2 text-xs font-bold text-white shadow-xl backdrop-blur-md sm:text-sm">
+          <div className="absolute top-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-full border-2 border-[#facc15] bg-[#292130]/95 px-4 py-2 text-xs font-bold text-white shadow-xl sm:text-sm">
             <Move className="h-4 w-4 text-[#fde047]" />
-            <span>Drag any furniture to move it!</span>
+            <span>Drag any 3D furniture across the floor!</span>
             <button
               type="button"
               onClick={() => {
@@ -833,9 +865,9 @@ export function CatHouseView({
             </button>
           </div>
         ) : activeScene === 'den' && featherWandMode ? (
-          <div className="absolute top-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-full border-2 border-[#f472b6] bg-[#292130]/90 px-4 py-2 text-xs font-bold text-white shadow-xl backdrop-blur-md sm:text-sm">
+          <div className="absolute top-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-full border-2 border-[#f472b6] bg-[#292130]/95 px-4 py-2 text-xs font-bold text-white shadow-xl sm:text-sm">
             <Feather className="h-4 w-4 text-[#f9a8d4]" />
-            <span>Move your finger to tease {activeCat.name} with the Feather Wand!</span>
+            <span>Move your finger to tease {activeCat.name} with the 3D Feather Wand!</span>
             <button
               type="button"
               onClick={() => setFeatherWandMode(false)}
@@ -851,10 +883,10 @@ export function CatHouseView({
               playBattleSfx('jump');
               setEventModalOpen(true);
             }}
-            className={`absolute top-20 left-1/2 z-20 flex max-w-md -translate-x-1/2 items-center gap-2.5 rounded-full border-2 px-4 py-2 text-left text-xs font-bold shadow-[0_10px_28px_rgba(24,14,8,0.28)] backdrop-blur-md transition-transform hover:scale-105 active:scale-95 sm:text-sm ${
+            className={`absolute top-20 left-1/2 z-20 flex max-w-md -translate-x-1/2 items-center gap-2.5 rounded-full border-2 px-4 py-2 text-left text-xs font-bold shadow-[0_10px_28px_rgba(24,14,8,0.28)] transition-transform hover:scale-105 active:scale-95 sm:text-sm ${
               activeEvent.isIllness
-                ? 'border-[#f43f5e] bg-[#fff5f7]/94 text-[#292130]'
-                : 'border-[#facc15] bg-[#fffbeb]/94 text-[#292130]'
+                ? 'border-[#f43f5e] bg-[#fff5f7]/96 text-[#292130]'
+                : 'border-[#facc15] bg-[#fffbeb]/96 text-[#292130]'
             }`}
           >
             <span className="text-xl">{activeEvent.emoji}</span>
@@ -868,7 +900,7 @@ export function CatHouseView({
             </span>
           </button>
         ) : speechBubble ? (
-          <div className="pointer-events-none absolute top-20 left-1/2 z-20 max-w-sm -translate-x-1/2 rounded-2xl border border-white/75 bg-[#fff9f2]/92 px-5 py-2.5 text-center shadow-[0_10px_26px_rgba(24,14,8,0.24)] backdrop-blur-md">
+          <div className="pointer-events-none absolute top-20 left-1/2 z-20 max-w-sm -translate-x-1/2 rounded-2xl border border-white/85 bg-[#fff9f2]/96 px-5 py-2.5 text-center shadow-[0_10px_26px_rgba(24,14,8,0.24)]">
             <div className="text-xs font-bold text-[#d94b75]">{speechBubble.catName}</div>
             <div className="text-sm font-semibold text-[#292130]">{speechBubble.text}</div>
           </div>
@@ -879,7 +911,7 @@ export function CatHouseView({
               playBattleSfx('correct');
               setChatModalOpen(true);
             }}
-            className="absolute top-20 left-1/2 z-20 flex max-w-md -translate-x-1/2 items-center gap-2.5 rounded-full border border-white/80 bg-[#fff9f2]/92 py-1.5 pr-2 pl-4 text-left text-xs font-bold text-[#292130] shadow-[0_10px_28px_rgba(24,14,8,0.26)] backdrop-blur-md transition-transform hover:scale-105 active:scale-95 sm:text-sm"
+            className="absolute top-20 left-1/2 z-20 flex max-w-md -translate-x-1/2 items-center gap-2.5 rounded-full border border-white/85 bg-[#fff9f2]/96 py-1.5 pr-2 pl-4 text-left text-xs font-bold text-[#292130] shadow-[0_10px_28px_rgba(24,14,8,0.26)] transition-transform hover:scale-105 active:scale-95 sm:text-sm"
           >
             <MessageCircle className="h-4 w-4 shrink-0 text-[#6d4c9c]" />
             <span>
@@ -897,10 +929,10 @@ export function CatHouseView({
               onClick={() => {
                 if (activeCraving.kind === 'eat') setOpenTray('feed');
                 else if (activeCraving.kind === 'play') setOpenTray('toys');
-                else if (activeCraving.kind === 'brush') handleBrush();
+                else if (activeCraving.kind === 'brush') handleBrush('cat');
                 else handleNap();
               }}
-              className="absolute top-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/80 bg-[#fff9f2]/92 px-4 py-1.5 text-xs font-bold text-[#292130] shadow-[0_10px_24px_rgba(24,14,8,0.24)] backdrop-blur-md transition-transform hover:scale-105 active:scale-95 sm:text-sm"
+              className="absolute top-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/85 bg-[#fff9f2]/96 px-4 py-1.5 text-xs font-bold text-[#292130] shadow-[0_10px_24px_rgba(24,14,8,0.24)] transition-transform hover:scale-105 active:scale-95 sm:text-sm"
             >
               <span className="text-lg">{activeCraving.emoji}</span>
               <span>{activeCraving.label}</span>
@@ -908,34 +940,9 @@ export function CatHouseView({
           )
         )}
 
-        {/* LIVE FULL-BODY ILLUSTRATED JESSICA PLAYING RIGHT INSIDE THE CLAN DEN & TOWN OUTINGS! */}
-        {(!currentOuting || !currentOuting.jessicaInScene) && (
-          <button
-            type="button"
-            onClick={() => {
-              playBattleSfx('correct');
-              setJessicaSpeech(`Hi ${activeCat.name}! Ready to play or go swimming together?`);
-              showBubble(activeCat.name, `Purrrr! I love playing with ${ownerName}!`);
-            }}
-            title={`${ownerName} is hanging out with ${activeCat.name}! Click to say hi!`}
-            aria-label={`${ownerName} standing with ${activeCat.name}`}
-            className={`group pointer-events-auto absolute z-[5] transition-transform duration-200 hover:scale-[1.03] active:scale-95 ${
-              currentOuting
-                ? 'bottom-[13%] left-[5%] h-[48%] max-h-[340px] w-[140px] sm:w-[190px]'
-                : 'right-[3%] bottom-[13%] h-[45%] max-h-[320px] w-[130px] sm:w-[175px]'
-            }`}
-          >
-            <OwnerAvatar
-              profile={ownerProfile}
-              variant="full"
-              className="h-full w-full drop-shadow-[0_10px_18px_rgba(24,14,8,0.28)]"
-            />
-          </button>
-        )}
-
         {/* FLOATING OWNER COMPANION SPEECH CARD DURING TOWN OUTINGS */}
         {currentOuting && (
-          <div className="pointer-events-auto absolute bottom-20 left-3 z-10 flex max-w-sm items-center gap-3 rounded-2xl border border-white/80 bg-[#fff9f2]/92 px-3 py-2 shadow-[0_10px_28px_rgba(24,14,8,0.28)] backdrop-blur-md sm:bottom-22 sm:left-5">
+          <div className="pointer-events-auto absolute bottom-20 left-3 z-10 flex max-w-sm items-center gap-3 rounded-2xl border border-white/85 bg-[#fff9f2]/96 px-3 py-2 shadow-[0_10px_28px_rgba(24,14,8,0.28)] sm:bottom-22 sm:left-5">
             <button
               type="button"
               onClick={onOpenWardrobe}
@@ -957,7 +964,7 @@ export function CatHouseView({
 
         {/* FLOATING FEEDING BASKET POPOVER */}
         {openTray === 'feed' && (
-          <div className="absolute right-3 bottom-20 left-3 z-20 mx-auto max-w-2xl rounded-2xl border border-white/75 bg-[#fff9f2]/96 p-3.5 shadow-2xl backdrop-blur-md sm:bottom-22">
+          <div className="absolute right-3 bottom-20 left-3 z-20 mx-auto max-w-2xl rounded-2xl border border-white/85 bg-[#fff9f2]/98 p-3.5 shadow-2xl sm:bottom-22">
             <div className="mb-2 flex items-center justify-between">
               <div className="font-display text-sm font-bold text-[#292130]">
                 Fresh-Kill Prey &amp; Growth Treats
@@ -1000,7 +1007,7 @@ export function CatHouseView({
 
         {/* FLOATING INTERACTIVE TOYBOX POPOVER */}
         {openTray === 'toys' && (
-          <div className="absolute right-3 bottom-20 left-3 z-20 mx-auto max-w-2xl rounded-2xl border border-white/75 bg-[#fff9f2]/96 p-3.5 shadow-2xl backdrop-blur-md sm:bottom-22">
+          <div className="absolute right-3 bottom-20 left-3 z-20 mx-auto max-w-2xl rounded-2xl border border-white/85 bg-[#fff9f2]/98 p-3.5 shadow-2xl sm:bottom-22">
             <div className="mb-2 flex items-center justify-between">
               <div className="font-display text-sm font-bold text-[#292130]">
                 Playtime Toybox — {DEN_CARE_COSTS.play} Star Coins per Play!
@@ -1041,20 +1048,20 @@ export function CatHouseView({
           </div>
         )}
 
-        {/* SUBTLE FLOATING TIP PILL RIGHT ABOVE THE BOTTOM DOCK (Den only) */}
+        {/* SUBTLE FLOATING INTERACTION TIP ABOVE THE BOTTOM DOCK (Den only) */}
         {activeScene === 'den' && !openTray && !arrangeMode && !featherWandMode && (
-          <div className="pointer-events-none absolute bottom-19 left-4 z-10 hidden rounded-full border border-white/15 bg-[#231711]/60 px-3.5 py-1 text-[11px] font-medium text-[#fff6ea]/95 backdrop-blur-sm sm:left-5 sm:block">
-            Care, toys &amp; outings spend Star Coins — tap + Earn Coins or Chat to study i-Ready!
+          <div className="pointer-events-none absolute bottom-19 left-4 z-10 hidden rounded-full border border-white/15 bg-[#231711]/82 px-3.5 py-1 text-[11px] font-medium text-[#fff6ea] sm:left-5 sm:block">
+            Tap anywhere to walk &amp; play · Tap {ownerName} or {activeCat.name} to cuddle · Groom or Salon for real hair styling!
           </div>
         )}
 
-        {/* FLOATING PIXAR FROSTED-GLASS BOTTOM CARE & ACTION DOCK OVERLAID ON THE COBBLESTONE FLOOR */}
+        {/* FLOATING BOTTOM CARE & ACTION DOCK OVER THE 3D WORLD */}
         {currentOuting ? (
           <div className="pointer-events-none absolute right-3 bottom-3 left-3 z-10 flex flex-wrap items-center justify-between gap-2 sm:right-5 sm:bottom-4 sm:left-5">
             <button
               type="button"
               onClick={handleReturnToDen}
-              className="pointer-events-auto inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/70 bg-[#fff9f2]/90 px-3.5 py-2.5 text-xs font-bold text-[#292130] shadow-[0_6px_18px_rgba(22,12,8,0.28)] backdrop-blur-md transition-colors hover:bg-white sm:text-sm"
+              className="pointer-events-auto inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/80 bg-[#fff9f2]/95 px-3.5 py-2.5 text-xs font-bold text-[#292130] shadow-[0_6px_18px_rgba(22,12,8,0.28)] transition-colors hover:bg-white sm:text-sm"
             >
               <ArrowLeft className="h-4 w-4 text-[#d94b75]" />
               Back to Den
@@ -1068,10 +1075,10 @@ export function CatHouseView({
                     key={action.id}
                     type="button"
                     onClick={() => handleTriggerOutingAction(action)}
-                    className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl border px-3.5 py-2.5 text-xs font-bold text-[#292130] shadow-[0_6px_18px_rgba(22,12,8,0.28)] backdrop-blur-md transition-all hover:bg-white active:scale-95 sm:text-sm ${
+                    className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl border px-3.5 py-2.5 text-xs font-bold text-[#292130] shadow-[0_6px_18px_rgba(22,12,8,0.28)] transition-all hover:bg-white active:scale-95 sm:text-sm ${
                       canAfford
-                        ? 'border-white/70 bg-[#fff9f2]/90'
-                        : 'border-[#f3c5d4] bg-[#fff5f7]/85 opacity-85'
+                        ? 'border-white/80 bg-[#fff9f2]/95'
+                        : 'border-[#f3c5d4] bg-[#fff5f7]/92 opacity-90'
                     }`}
                   >
                     <span className="text-base">{action.emoji}</span>
@@ -1082,6 +1089,19 @@ export function CatHouseView({
                   </button>
                 );
               })}
+              {currentOuting.id === 'spa' && (
+                <button
+                  type="button"
+                  onClick={() => handleBrush('jessica')}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#d94b75] px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_6px_18px_rgba(22,12,8,0.28)] transition-transform hover:bg-[#be3b62] active:scale-95 sm:text-sm"
+                >
+                  <Scissors className="h-4 w-4 text-[#fde68a]" />
+                  <span>{ownerName}’s Hair Salon</span>
+                  <span className="font-num rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-bold text-white">
+                    {DEN_CARE_COSTS.groom}c
+                  </span>
+                </button>
+              )}
             </div>
 
             <div className="pointer-events-auto flex items-center gap-2">
@@ -1091,7 +1111,7 @@ export function CatHouseView({
                   playBattleSfx('correct');
                   setChatModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#6d4c9c]/95 px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_6px_18px_rgba(22,12,8,0.28)] backdrop-blur-md transition-transform hover:bg-[#5a3d85] active:scale-95 sm:text-sm"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#6d4c9c] px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_6px_18px_rgba(22,12,8,0.28)] transition-transform hover:bg-[#5a3d85] active:scale-95 sm:text-sm"
               >
                 <MessageCircle className="h-4 w-4 text-[#fde68a]" />
                 Chat (+10 XP)
@@ -1099,7 +1119,7 @@ export function CatHouseView({
               <button
                 type="button"
                 onClick={() => setOpenModal('outings')}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#257551]/95 px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_6px_18px_rgba(22,12,8,0.28)] backdrop-blur-md transition-transform hover:bg-[#1e6042] active:scale-95 sm:text-sm"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#257551] px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_6px_18px_rgba(22,12,8,0.28)] transition-transform hover:bg-[#1e6042] active:scale-95 sm:text-sm"
               >
                 <MapPin className="h-4 w-4" />
                 Switch Place
@@ -1108,7 +1128,7 @@ export function CatHouseView({
           </div>
         ) : (
           <div className="pointer-events-none absolute right-3 bottom-3 left-3 z-10 flex flex-wrap items-center justify-between gap-2 sm:right-5 sm:bottom-4 sm:left-5">
-            {/* 4 Core Pet Care Frosted Cards with Live Meters & Coin Prices */}
+            {/* 4 Core Pet Care Cards with Live Meters & Coin Prices */}
             <div className="pointer-events-auto grid flex-1 grid-cols-4 gap-2 sm:max-w-md">
               {[
                 {
@@ -1144,8 +1164,8 @@ export function CatHouseView({
                   pct: petCare.cleanliness,
                   bar: 'bg-[#2fa4df]',
                   active: activeCraving?.kind === 'brush',
-                  Icon: Heart,
-                  onClick: handleBrush,
+                  Icon: Scissors,
+                  onClick: () => handleBrush('cat'),
                 },
                 {
                   key: 'nap',
@@ -1162,10 +1182,10 @@ export function CatHouseView({
                   key={key}
                   type="button"
                   onClick={onClick}
-                  className={`flex flex-col items-center rounded-2xl border px-2 py-2 shadow-[0_6px_18px_rgba(22,12,8,0.26)] backdrop-blur-md transition-all active:scale-95 ${
+                  className={`flex flex-col items-center rounded-2xl border px-2 py-2 shadow-[0_6px_18px_rgba(22,12,8,0.26)] transition-all active:scale-95 ${
                     active
-                      ? 'border-[#f472b6] bg-[#fff5f7]/96'
-                      : 'border-white/70 bg-[#fff8ef]/86 hover:bg-[#fffaf4]/96'
+                      ? 'border-[#f472b6] bg-[#fff5f7]'
+                      : 'border-white/80 bg-[#fff8ef]/95 hover:bg-white'
                   }`}
                 >
                   <div className="flex items-center gap-1 text-xs font-bold text-[#292130]">
@@ -1183,7 +1203,7 @@ export function CatHouseView({
               ))}
             </div>
 
-            {/* Frosted Action Triggers: Go Out / Move / Den Decor / Hollows / Clan */}
+            {/* Action Triggers: Go Out / Move / Den Decor / Hollows / Clan */}
             <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
@@ -1193,7 +1213,7 @@ export function CatHouseView({
                   setFeatherWandMode(false);
                   setOpenModal('outings');
                 }}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/25 bg-[#236b49]/95 px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_6px_18px_rgba(20,12,8,0.28)] backdrop-blur-md transition-transform hover:bg-[#1c593c] active:scale-95 sm:text-sm"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/25 bg-[#236b49] px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_6px_18px_rgba(20,12,8,0.28)] transition-transform hover:bg-[#1c593c] active:scale-95 sm:text-sm"
               >
                 <MapPin className="h-4 w-4 text-[#fde68a]" />
                 Go Out
@@ -1205,10 +1225,10 @@ export function CatHouseView({
                   setFeatherWandMode(false);
                   setArrangeMode((v) => !v);
                 }}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl px-3.5 py-2.5 text-xs font-bold shadow-[0_6px_18px_rgba(20,12,8,0.26)] backdrop-blur-md transition-colors sm:text-sm ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl px-3.5 py-2.5 text-xs font-bold shadow-[0_6px_18px_rgba(20,12,8,0.26)] transition-colors sm:text-sm ${
                   arrangeMode
-                    ? 'border border-[#facc15]/60 bg-[#292130]/95 text-[#fde047]'
-                    : 'border border-white/70 bg-[#fff8ef]/86 text-[#292130] hover:bg-white/95'
+                    ? 'border border-[#facc15]/60 bg-[#292130] text-[#fde047]'
+                    : 'border border-white/80 bg-[#fff8ef]/95 text-[#292130] hover:bg-white'
                 }`}
               >
                 <Move className="h-4 w-4" />
@@ -1222,7 +1242,7 @@ export function CatHouseView({
                   setFeatherWandMode(false);
                   setOpenModal('furniture');
                 }}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/25 bg-[#cf4670]/95 px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_6px_18px_rgba(20,12,8,0.28)] backdrop-blur-md transition-transform hover:bg-[#b83a60] active:scale-95 sm:text-sm"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/25 bg-[#cf4670] px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_6px_18px_rgba(20,12,8,0.28)] transition-transform hover:bg-[#b83a60] active:scale-95 sm:text-sm"
               >
                 <Home className="h-4 w-4" />
                 Den Decor
@@ -1235,7 +1255,7 @@ export function CatHouseView({
                   setFeatherWandMode(false);
                   setOpenModal('themes');
                 }}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/70 bg-[#fff8ef]/86 px-3.5 py-2.5 text-xs font-bold text-[#292130] shadow-[0_6px_18px_rgba(20,12,8,0.26)] backdrop-blur-md transition-colors hover:bg-white/95 sm:text-sm"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/80 bg-[#fff8ef]/95 px-3.5 py-2.5 text-xs font-bold text-[#292130] shadow-[0_6px_18px_rgba(20,12,8,0.26)] transition-colors hover:bg-white sm:text-sm"
               >
                 <Palette className="h-4 w-4 text-[#6d4c9c]" />
                 Hollows
@@ -1248,7 +1268,7 @@ export function CatHouseView({
                   setFeatherWandMode(false);
                   setOpenModal('friends');
                 }}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/70 bg-[#fff8ef]/86 px-3.5 py-2.5 text-xs font-bold text-[#292130] shadow-[0_6px_18px_rgba(20,12,8,0.26)] backdrop-blur-md transition-colors hover:bg-white/95 sm:text-sm"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/80 bg-[#fff8ef]/95 px-3.5 py-2.5 text-xs font-bold text-[#292130] shadow-[0_6px_18px_rgba(20,12,8,0.26)] transition-colors hover:bg-white sm:text-sm"
               >
                 <Users className="h-4 w-4 text-[#2c8a67]" />
                 Clan ({guestCats.length}/2)
@@ -1554,7 +1574,7 @@ export function CatHouseView({
                         Where should {ownerName} take {activeCat.name} today?
                       </h3>
                       <p className="text-xs text-[#5d5368]">
-                        Go swimming or diving together, take a cherry-blossom cat walk, shop for treats, visit the vet, chase butterflies, or relax at the spa!
+                        Train with PDST Swim Team or Alpha Diving (201C, 104C, 103C &amp; 401B!), take a cherry-blossom cat walk, shop for treats, visit the vet, or relax at the spa!
                       </p>
                     </div>
                   </div>
@@ -2058,7 +2078,7 @@ export function CatHouseView({
                   className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-[#6d4c9c]/35 bg-[#f5f0fb] px-5 py-2.5 text-sm font-bold text-[#6d4c9c] transition-colors hover:bg-[#ebe1f7]"
                 >
                   <MessageCircle className="h-4 w-4" />
-                  Quick Question with {activeCat.name} (+8–12 Coins)
+                  Quick Question with {activeCat.name} (+3–10 Coins)
                 </button>
               </div>
             </div>
@@ -2077,6 +2097,40 @@ export function CatHouseView({
           onRecordMistake={onRecordMistake}
           onOpenModeSwitcher={onOpenReadingSetup}
           onClose={() => setChatModalOpen(false)}
+        />
+      )}
+
+      {/* REAL INTERACTIVE TOCA-STYLE HAIR & FUR SALON MODAL (JESSICA'S REAL PHOTO + WARRIOR CAT!) */}
+      {salonSubject && (
+        <InteractiveHairSalonModal
+          initialSubject={salonSubject}
+          ownerProfile={ownerProfile}
+          activeCat={activeCat}
+          onCompleteSession={({ subject, actionsCount, xpEarned }) => {
+            setSalonSubject(null);
+            if (actionsCount > 0 && xpEarned > 0) {
+              playBattleSfx('victory');
+              if (onSalonComplete) {
+                onSalonComplete(xpEarned, subject);
+              } else {
+                onPetCat();
+              }
+              setActionTrigger({ id: Date.now(), type: 'dance' });
+              if (subject === 'jessica') {
+                setJessicaSpeech(`Wow! I love my fresh haircut & style! (+${xpEarned} XP)`);
+                showBubble(
+                  activeCat.name,
+                  `Purrrr! ${ownerName} looks so stylish after the Hair Salon! (+${xpEarned} Growth XP)`
+                );
+              } else {
+                showBubble(
+                  activeCat.name,
+                  `Purrrr! My fur is washed, blow-dried & glowing! (+${xpEarned} Growth XP)`
+                );
+              }
+            }
+          }}
+          onClose={() => setSalonSubject(null)}
         />
       )}
     </div>

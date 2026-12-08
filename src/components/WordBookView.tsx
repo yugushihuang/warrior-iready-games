@@ -103,10 +103,12 @@ export function WordBookView({
     };
   }, []);
 
-  // Skill Practice State
+  // Skill Practice State (strict 2-strike rule)
   const [skillCategory, setSkillCategory] = useState<'all' | IReadySkillCategory>('all');
   const [questionIdx, setQuestionIdx] = useState(0);
-  const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
+  const [skillWrongChoices, setSkillWrongChoices] = useState<string[]>([]);
+  const [skillSolved, setSkillSolved] = useState(false);
+  const [skillFailedOut, setSkillFailedOut] = useState(false);
   const [showRuleCards, setShowRuleCards] = useState(true);
 
   const skillPool = useMemo<IReadySkillQuestion[]>(() => {
@@ -121,7 +123,7 @@ export function WordBookView({
     return shuffle([currentSkillQ.correctAnswer, ...currentSkillQ.distractors]);
   }, [currentSkillQ]);
 
-  // Mistake Den State
+  // Mistake Den State (strict 2-strike rule + guarded resolution timer)
   const mistakeItems = useMemo<MistakeItem[]>(() => {
     const items: MistakeItem[] = [];
     for (const w of ALL_GATE_WORDS) {
@@ -134,7 +136,9 @@ export function WordBookView({
   }, [missedWordIds, missedSkillIds]);
 
   const [mistakeIdx, setMistakeIdx] = useState(0);
-  const [mistakeChoice, setMistakeChoice] = useState<string | null>(null);
+  const [mistakeWrongChoices, setMistakeWrongChoices] = useState<string[]>([]);
+  const [mistakeSolved, setMistakeSolved] = useState(false);
+  const [mistakeFailedOut, setMistakeFailedOut] = useState(false);
   const [mistakeMsg, setMistakeMsg] = useState<string>('');
 
   const activeMistake =
@@ -175,57 +179,119 @@ export function WordBookView({
     speakText(text, 0.9);
   };
 
+  const clearMistakeTimer = () => {
+    if (mistakeTimerRef.current !== null) {
+      window.clearTimeout(mistakeTimerRef.current);
+      mistakeTimerRef.current = null;
+    }
+  };
+
+  const resetSkillAttemptState = () => {
+    setSkillWrongChoices([]);
+    setSkillSolved(false);
+    setSkillFailedOut(false);
+  };
+
+  const resetMistakeAttemptState = () => {
+    clearMistakeTimer();
+    setMistakeWrongChoices([]);
+    setMistakeSolved(false);
+    setMistakeFailedOut(false);
+    setMistakeMsg('');
+  };
+
   const handleAnswerSkill = (choice: string) => {
-    if (!currentSkillQ || selectedChoice === currentSkillQ.correctAnswer) return;
-    setSelectedChoice(choice);
+    if (
+      !currentSkillQ ||
+      skillSolved ||
+      skillFailedOut ||
+      skillWrongChoices.includes(choice)
+    ) {
+      return;
+    }
     if (choice === currentSkillQ.correctAnswer) {
       playBattleSfx('correct');
+      setSkillSolved(true);
       const isFirstTime = !answeredSkillIds[currentSkillQ.id];
-      onSkillAnswered(currentSkillQ.id, isFirstTime ? 5 : 2);
+      const earned = skillWrongChoices.length === 0 && isFirstTime ? 5 : 2;
+      onSkillAnswered(currentSkillQ.id, earned);
     } else {
       playBattleSfx('hurt');
+      const nextWrong = [...skillWrongChoices, choice];
+      setSkillWrongChoices(nextWrong);
+      if (nextWrong.length >= 2) {
+        setSkillFailedOut(true);
+      }
     }
   };
 
   const handleNextSkillQuestion = () => {
-    setSelectedChoice(null);
+    resetSkillAttemptState();
     if (skillPool.length > 0) {
       setQuestionIdx((i) => (i + 1) % skillPool.length);
     }
   };
 
   const handleAnswerMistake = (choice: string) => {
-    if (!activeMistake) return;
+    if (
+      !activeMistake ||
+      mistakeSolved ||
+      mistakeFailedOut ||
+      mistakeWrongChoices.includes(choice)
+    ) {
+      return;
+    }
     const correctAns =
       activeMistake.kind === 'word'
         ? activeMistake.word.kidDef
         : activeMistake.skill.correctAnswer;
-    setMistakeChoice(choice);
 
     if (choice === correctAns) {
       playBattleSfx('victory');
+      setMistakeSolved(true);
       setMistakeMsg('Conquered! +5 Star Coins earned!');
-      if (mistakeTimerRef.current !== null) {
-        window.clearTimeout(mistakeTimerRef.current);
-      }
+      clearMistakeTimer();
+      const targetKind = activeMistake.kind;
+      const targetId = activeMistake.id;
       mistakeTimerRef.current = window.setTimeout(() => {
-        onResolveMistake?.(activeMistake.kind, activeMistake.id, 5);
-        setMistakeChoice(null);
+        onResolveMistake?.(targetKind, targetId, 5);
+        setMistakeWrongChoices([]);
+        setMistakeSolved(false);
+        setMistakeFailedOut(false);
         setMistakeMsg('');
         setMistakeIdx(0);
       }, 950);
     } else {
       playBattleSfx('hurt');
-      setMistakeMsg(
-        activeMistake.kind === 'word'
-          ? `Hint: ${activeMistake.word.memoryTrick}`
-          : `Rule: ${activeMistake.skill.ruleSummary} (${activeMistake.skill.ruleExample})`
-      );
+      const nextWrong = [...mistakeWrongChoices, choice];
+      setMistakeWrongChoices(nextWrong);
+      if (nextWrong.length >= 2) {
+        setMistakeFailedOut(true);
+        setMistakeMsg(
+          activeMistake.kind === 'word'
+            ? `2 wrong tries! "${activeMistake.word.word}" means: "${activeMistake.word.kidDef}". (${activeMistake.word.memoryTrick})`
+            : `2 wrong tries! The right answer was "${activeMistake.skill.correctAnswer}". ${activeMistake.skill.explanation}`
+        );
+      } else {
+        setMistakeMsg(
+          activeMistake.kind === 'word'
+            ? `1 try left! Hint: ${activeMistake.word.memoryTrick}`
+            : `1 try left! Rule: ${activeMistake.skill.ruleSummary} (${activeMistake.skill.ruleExample})`
+        );
+      }
     }
   };
 
-  const isCorrect =
-    currentSkillQ && selectedChoice === currentSkillQ.correctAnswer;
+  const handleNextAfterMistakeFail = () => {
+    resetMistakeAttemptState();
+    if (mistakeItems.length > 1) {
+      setMistakeIdx((i) => (i + 1) % mistakeItems.length);
+    } else {
+      // Only 1 mistake left — move to a brand-new Skill Practice question instead of repeating the same one!
+      setSection('skills');
+      handleNextSkillQuestion();
+    }
+  };
 
   return (
     <div className="flex w-full flex-1 flex-col space-y-5 pb-4">
@@ -271,6 +337,7 @@ export function WordBookView({
             type="button"
             onClick={() => {
               stopSpeech();
+              clearMistakeTimer();
               setSection('skills');
             }}
             className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
@@ -285,9 +352,8 @@ export function WordBookView({
             type="button"
             onClick={() => {
               stopSpeech();
+              resetMistakeAttemptState();
               setSection('mistakes');
-              setMistakeChoice(null);
-              setMistakeMsg('');
             }}
             className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
               section === 'mistakes'
@@ -302,6 +368,7 @@ export function WordBookView({
             type="button"
             onClick={() => {
               stopSpeech();
+              clearMistakeTimer();
               setSection('diary');
             }}
             className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
@@ -327,7 +394,7 @@ export function WordBookView({
                 onClick={() => {
                   setSkillCategory(cat.id);
                   setQuestionIdx(0);
-                  setSelectedChoice(null);
+                  resetSkillAttemptState();
                 }}
                 className={`whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
                   skillCategory === cat.id
@@ -387,18 +454,20 @@ export function WordBookView({
 
             <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
               {currentOptions.map((opt) => {
-                const picked = selectedChoice === opt;
-                const rightChoice = opt === currentSkillQ.correctAnswer;
+                const isWrong = skillWrongChoices.includes(opt);
+                const isRight = (skillSolved || skillFailedOut) && opt === currentSkillQ.correctAnswer;
+                const disabled = skillSolved || skillFailedOut || isWrong;
                 return (
                   <button
                     key={opt}
                     type="button"
+                    disabled={disabled}
                     onClick={() => handleAnswerSkill(opt)}
                     className={`rounded-2xl border px-4 py-4 text-left text-sm font-semibold transition-colors ${
-                      picked && rightChoice
+                      isRight
                         ? 'border-[#2c8a67] bg-[#ecfdf5] text-[#1e5c45]'
-                        : picked && !rightChoice
-                          ? 'border-[#d94b75] bg-[#fff1f4] text-[#9f264b]'
+                        : isWrong
+                          ? 'border-[#e6dccf] bg-[#f4ede3] text-[#9b8fa6] line-through opacity-65'
                           : 'border-[#e6dccf] bg-[#faf6f0] text-[#292130] hover:border-[#d94b75] hover:bg-[#fff5f7]'
                     }`}
                   >
@@ -408,26 +477,34 @@ export function WordBookView({
               })}
             </div>
 
-            {selectedChoice && (
+            {(skillSolved || skillFailedOut || skillWrongChoices.length > 0) && (
               <div
                 className={`mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 ${
-                  isCorrect
+                  skillSolved
                     ? 'border-[#2c8a67]/40 bg-[#ecfdf5] text-[#1e5c45]'
-                    : 'border-[#d94b75]/40 bg-[#fff1f4] text-[#9f264b]'
+                    : skillFailedOut
+                      ? 'border-[#fda4af] bg-[#fff1f2] text-[#9f1239]'
+                      : 'border-[#f59e0b]/45 bg-[#fffbeb] text-[#92400e]'
                 }`}
               >
                 <div className="text-sm font-semibold">
-                  {isCorrect
+                  {skillSolved
                     ? `Awesome! ${currentSkillQ.explanation}`
-                    : `Try again! Rule: ${currentSkillQ.ruleSummary} (${currentSkillQ.ruleExample})`}
+                    : skillFailedOut
+                      ? `2 wrong tries! The right answer was "${currentSkillQ.correctAnswer}". ${currentSkillQ.explanation}`
+                      : `1 try left! Rule: ${currentSkillQ.ruleSummary} (${currentSkillQ.ruleExample})`}
                 </div>
-                {isCorrect && (
+                {(skillSolved || skillFailedOut) && (
                   <button
                     type="button"
                     onClick={handleNextSkillQuestion}
-                    className="whitespace-nowrap shrink-0 rounded-xl bg-[#2c8a67] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#227053]"
+                    className={`whitespace-nowrap shrink-0 rounded-xl px-5 py-2.5 text-sm font-bold text-white ${
+                      skillFailedOut
+                        ? 'bg-[#be123c] hover:bg-[#9f1239]'
+                        : 'bg-[#2c8a67] hover:bg-[#227053]'
+                    }`}
                   >
-                    Next Question
+                    {skillFailedOut ? 'Answer a New Question →' : 'Next Question'}
                   </button>
                 )}
               </div>
@@ -554,18 +631,20 @@ export function WordBookView({
                     activeMistake.kind === 'word'
                       ? activeMistake.word.kidDef
                       : activeMistake.skill.correctAnswer;
-                  const picked = mistakeChoice === opt;
-                  const isRight = opt === correctAns;
+                  const isWrong = mistakeWrongChoices.includes(opt);
+                  const isRight = (mistakeSolved || mistakeFailedOut) && opt === correctAns;
+                  const disabled = mistakeSolved || mistakeFailedOut || isWrong;
                   return (
                     <button
                       key={opt}
                       type="button"
+                      disabled={disabled}
                       onClick={() => handleAnswerMistake(opt)}
                       className={`rounded-2xl border px-4 py-4 text-left text-sm font-semibold transition-colors ${
-                        picked && isRight
+                        isRight
                           ? 'border-[#2c8a67] bg-[#ecfdf5] text-[#1e5c45]'
-                          : picked && !isRight
-                            ? 'border-[#d94b75] bg-[#fff1f4] text-[#9f264b]'
+                          : isWrong
+                            ? 'border-[#e6dccf] bg-[#f4ede3] text-[#9b8fa6] line-through opacity-65'
                             : 'border-[#e6dccf] bg-[#faf6f0] text-[#292130] hover:border-[#d94b75] hover:bg-[#fff5f7]'
                       }`}
                     >
@@ -577,13 +656,24 @@ export function WordBookView({
 
               {mistakeMsg && (
                 <div
-                  className={`mt-4 rounded-2xl border p-4 text-sm font-semibold ${
-                    mistakeMsg.startsWith('Conquered')
+                  className={`mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 text-sm font-semibold ${
+                    mistakeSolved
                       ? 'border-[#2c8a67]/40 bg-[#ecfdf5] text-[#1e5c45]'
-                      : 'border-[#d94b75]/40 bg-[#fff1f4] text-[#9f264b]'
+                      : mistakeFailedOut
+                        ? 'border-[#fda4af] bg-[#fff1f2] text-[#9f1239]'
+                        : 'border-[#f59e0b]/45 bg-[#fffbeb] text-[#92400e]'
                   }`}
                 >
-                  {mistakeMsg}
+                  <div className="flex-1">{mistakeMsg}</div>
+                  {mistakeFailedOut && (
+                    <button
+                      type="button"
+                      onClick={handleNextAfterMistakeFail}
+                      className="whitespace-nowrap shrink-0 rounded-xl bg-[#be123c] px-4 py-2 text-xs font-bold text-white hover:bg-[#9f1239]"
+                    >
+                      Answer a New Question →
+                    </button>
+                  )}
                 </div>
               )}
             </section>

@@ -2,12 +2,14 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Camera,
   Check,
   Eye,
   FileText,
   Layers,
   Lock,
   Palette,
+  RotateCcw,
   Scissors,
   Shirt,
   Sparkles,
@@ -15,7 +17,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { ChangeEvent, useState } from 'react';
 import { AdventureProgress } from '../data/adventureData';
 import {
   DEFAULT_READING_PROFILE,
@@ -42,6 +44,7 @@ import { WarriorCat } from '../types';
 import { playBattleSfx } from '../utils/audioAndIcon';
 import { OWNER_BASE_ART } from '../utils/ownerAvatarCompositor';
 import { DressedCatPortrait } from './DressedCatPortrait';
+import { InteractiveHairSalonModal } from './InteractiveHairSalonModal';
 import { OwnerAvatar } from './OwnerAvatar';
 
 export type OwnerShopCategory = 'hairStyle' | 'hairColor' | 'top' | 'bottom' | 'accessory';
@@ -64,7 +67,9 @@ interface OwnerWardrobeModalProps {
   ) => void;
   onUpdateName?: (name: string) => void;
   onUpdateSkinTone?: (skinTone: OwnerSkinToneId) => void;
+  onUpdateCustomPhoto?: (photoUrl: string | undefined) => void;
   onEquipOrBuyItem?: (category: OwnerShopCategory, itemId: string, cost: number) => void;
+  onSalonComplete?: (xpEarned: number, subject: 'jessica' | 'cat') => void;
   onClose?: () => void;
 }
 
@@ -98,7 +103,9 @@ export function OwnerWardrobeModal({
   onCompleteOnboarding,
   onUpdateName,
   onUpdateSkinTone,
+  onUpdateCustomPhoto,
   onEquipOrBuyItem,
+  onSalonComplete,
   onClose,
 }: OwnerWardrobeModalProps) {
   const isOnboarding = mode === 'onboarding';
@@ -127,6 +134,7 @@ export function OwnerWardrobeModal({
       Pick<OwnerProfile, 'hairStyle' | 'hairColor' | 'topId' | 'bottomId' | 'accessoryId'>
     >
   >({});
+  const [realSalonOpen, setRealSalonOpen] = useState(false);
 
   const hasTryOn = Object.keys(tryOnOverride).length > 0;
 
@@ -180,6 +188,35 @@ export function OwnerWardrobeModal({
     playBattleSfx(owned ? 'correct' : 'victory');
     setTryOnOverride({});
     onEquipOrBuyItem?.(category, itemId, owned ? 0 : cost);
+  };
+
+  const handleUploadRealPhoto = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onUpdateCustomPhoto) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const src = typeof reader.result === 'string' ? reader.result : '';
+      if (!src) return;
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 420;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const cw = Math.max(64, Math.round(img.width * scale));
+        const ch = Math.max(64, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, cw, ch);
+        const compressed = canvas.toDataURL('image/jpeg', 0.84);
+        playBattleSfx('victory');
+        onUpdateCustomPhoto(compressed);
+      };
+      img.src = src;
+    };
+    reader.readAsDataURL(file);
   };
 
   return (
@@ -349,6 +386,48 @@ export function OwnerWardrobeModal({
                   </button>
                 )}
               </div>
+
+              {!isOnboarding && onUpdateCustomPhoto && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[#f0e6d8] pt-2.5">
+                  <label className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#e6dccf] bg-[#faf6f0] px-2.5 py-1.5 text-[11px] font-bold text-[#292130] transition-colors hover:border-[#d94b75] hover:bg-[#fff5f7]">
+                    <Camera className="h-3.5 w-3.5 text-[#d94b75]" />
+                    <span>{profile.customPhotoUrl ? 'Change Real Photo' : 'Use Real Photo'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleUploadRealPhoto}
+                      className="sr-only"
+                    />
+                  </label>
+                  {profile.customPhotoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playBattleSfx('correct');
+                        onUpdateCustomPhoto(undefined);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#e6dccf] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#5d5368] hover:bg-[#f4ede3]"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Reset
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {!isOnboarding && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playBattleSfx('correct');
+                    setRealSalonOpen(true);
+                  }}
+                  className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#d94b75] px-3 py-2 text-xs font-bold text-white shadow-xs transition-transform hover:bg-[#be3b62] active:scale-[0.98]"
+                >
+                  <Scissors className="h-3.5 w-3.5 text-[#fde68a]" />
+                  Play Real Hair Salon (Cut · Wash · Dry)
+                </button>
+              )}
             </div>
           </div>
 
@@ -953,11 +1032,37 @@ export function OwnerWardrobeModal({
                   </div>
                 )}
 
-                {/* TAB 3: HAIR SALON (HAIRSTYLES, HAIR COLORS, SKIN TONE) */}
+                {/* TAB 3: HAIR SALON (REAL INTERACTIVE SALON + HAIRSTYLES, HAIR COLORS, SKIN TONE) */}
                 {tab === 'hair' && (
                   <div className="space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#f472b6]/40 bg-gradient-to-r from-[#fff1f6] via-[#fff7ed] to-[#f5f0ff] p-4">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-[#d94b75]">
+                          <Scissors className="h-3.5 w-3.5" />
+                          Hands-On Toca-Style Hair &amp; Fur Studio
+                        </div>
+                        <h3 className="font-display mt-0.5 text-base font-bold text-[#292130]">
+                          Cut, Shampoo, Blow-Dry, Curl, Dye &amp; Clip {previewProfile.name}’s Real Hair!
+                        </h3>
+                        <p className="mt-0.5 text-xs text-[#5d5368]">
+                          Snip falling hair strands with real scissors, lather foamy bubbles, rinse with warm water, blow-dry wind physics, curl, spray-dye, or switch to groom {activeCat.name}!
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playBattleSfx('victory');
+                          setRealSalonOpen(true);
+                        }}
+                        className="inline-flex shrink-0 items-center gap-2 rounded-2xl bg-[#d94b75] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-transform hover:bg-[#be3b62] active:scale-95 sm:text-sm"
+                      >
+                        <Scissors className="h-4 w-4 text-[#fde68a]" />
+                        Open Real Hair Salon
+                      </button>
+                    </div>
+
                     <div>
-                      <div className="text-xs font-bold text-[#6d4c9c]">Hairstyles</div>
+                      <div className="text-xs font-bold text-[#6d4c9c]">Wardrobe Hairstyles</div>
                       <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
                         {OWNER_HAIR_STYLES.map((style) => {
                           const owned = profile.ownedHairStyles.includes(style.id);
@@ -1200,6 +1305,25 @@ export function OwnerWardrobeModal({
           </div>
         </div>
       </div>
+
+      {realSalonOpen && (
+        <InteractiveHairSalonModal
+          initialSubject="jessica"
+          ownerProfile={{
+            ...profile,
+            ...tryOnOverride,
+            name: boutiqueName.trim() || 'Jessica',
+          }}
+          activeCat={activeCat}
+          onCompleteSession={({ subject, xpEarned }) => {
+            if (xpEarned > 0) {
+              onSalonComplete?.(xpEarned, subject);
+            }
+            setRealSalonOpen(false);
+          }}
+          onClose={() => setRealSalonOpen(false)}
+        />
+      )}
     </div>
   );
 }

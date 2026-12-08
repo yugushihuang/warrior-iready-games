@@ -11,7 +11,6 @@ interface MemoryFlipGameProps {
 }
 
 const SIZE = 4;
-const SILENT_ROUND_MS = 60_000;
 
 const TILE_STYLES: Record<number, { bg: string; text: string; label: string }> = {
   2: { bg: '#fef3c7', text: '#78350f', label: 'Kit' },
@@ -74,8 +73,17 @@ export function MemoryFlipGame({ level, realm, onGoalReached, onExit }: MemoryFl
   const [status, setStatus] = useState<'playing' | 'won'>('playing');
 
   const finishedRef = useRef(false);
+  const finishTimerRef = useRef<number | null>(null);
   const bestTileRef = useRef(4);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (finishTimerRef.current !== null) {
+        window.clearTimeout(finishTimerRef.current);
+      }
+    };
+  }, []);
 
   const finishRound = useCallback(
     (maxVal: number) => {
@@ -84,17 +92,10 @@ export function MemoryFlipGame({ level, realm, onGoalReached, onExit }: MemoryFl
       setStatus('won');
       playBattleSfx('victory');
       const stars = maxVal >= goalTile ? 3 : maxVal >= 32 ? 2 : 1;
-      window.setTimeout(() => onGoalReached(stars), 850);
+      finishTimerRef.current = window.setTimeout(() => onGoalReached(stars), 850);
     },
     [goalTile, onGoalReached]
   );
-
-  // Silent 60s background pacing
-  useEffect(() => {
-    if (status !== 'playing') return;
-    const id = window.setTimeout(() => finishRound(bestTileRef.current), SILENT_ROUND_MS);
-    return () => window.clearTimeout(id);
-  }, [status, finishRound]);
 
   const handleMove = useCallback(
     (dir: 'up' | 'down' | 'left' | 'right') => {
@@ -172,6 +173,10 @@ export function MemoryFlipGame({ level, realm, onGoalReached, onExit }: MemoryFl
   }, [handleMove]);
 
   const handleReset = () => {
+    if (finishTimerRef.current !== null) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
+    }
     finishedRef.current = false;
     bestTileRef.current = 4;
     setBoard(createInitialBoard());

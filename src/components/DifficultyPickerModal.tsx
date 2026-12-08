@@ -12,6 +12,8 @@ interface DifficultyPickerModalProps {
   level: AdventureLevel;
   isDaily: boolean;
   currentDifficulty: GameDifficulty;
+  gameCost: number;
+  starCoins: number;
   onSelectDifficulty: (difficulty: GameDifficulty) => void;
   onCancel: () => void;
 }
@@ -68,6 +70,8 @@ export function DifficultyPickerModal({
   level,
   isDaily,
   currentDifficulty,
+  gameCost,
+  starCoins,
   onSelectDifficulty,
   onCancel,
 }: DifficultyPickerModalProps) {
@@ -134,7 +138,9 @@ export function DifficultyPickerModal({
             {level.title}
           </h2>
           <p className="mt-1 text-sm text-[#5d5368]">
-            Choose your difficulty to start playing.
+            Choose your difficulty to start playing · Costs{' '}
+            <span className="font-num font-bold text-[#c98617]">{gameCost} Star Coins</span> (You
+            have <span className="font-num font-bold text-[#292130]">{starCoins}</span>).
           </p>
 
           <div className="mt-4 flex flex-col gap-2.5">
@@ -177,7 +183,7 @@ export function DifficultyPickerModal({
                   <span
                     className={`inline-flex shrink-0 items-center gap-0.5 rounded-xl px-3 py-2 text-xs font-bold text-white transition-transform group-hover:translate-x-0.5 ${opt.ctaBg}`}
                   >
-                    <span>Play</span>
+                    <span>Play ({gameCost}c)</span>
                     <ChevronRight className="h-3.5 w-3.5" />
                   </span>
                 </button>

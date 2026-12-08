@@ -55,6 +55,7 @@ export interface OwnerProfile {
   ownedTops: OwnerTopId[];
   ownedBottoms: OwnerBottomId[];
   ownedAccessories: OwnerAccessoryId[];
+  customPhotoUrl?: string;
 }
 
 export interface HairStyleOption {
@@ -499,6 +500,10 @@ export function normalizeOwnerProfile(raw?: Partial<OwnerProfile> | null): Owner
         ...(Array.isArray(raw.ownedAccessories) ? raw.ownedAccessories : []),
       ])
     ),
+    customPhotoUrl:
+      typeof raw.customPhotoUrl === 'string' && raw.customPhotoUrl.startsWith('data:image/')
+        ? raw.customPhotoUrl
+        : undefined,
   };
 }
 

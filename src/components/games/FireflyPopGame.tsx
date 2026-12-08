@@ -18,7 +18,6 @@ interface BlockPiece {
 }
 
 const GRID_SIZE = 8;
-const SILENT_ROUND_MS = 60_000;
 
 const PIECE_TEMPLATES: { cells: [number, number][]; color: string; border: string }[] = [
   { cells: [[0, 0]], color: '#facc15', border: '#ca8a04' },
@@ -94,6 +93,16 @@ export function FireflyPopGame({ level, realm, onGoalReached, onExit }: FireflyP
   const finishedRef = useRef(false);
   const linesRef = useRef(0);
   const trayNonceRef = useRef(2);
+  const timersRef = useRef<number[]>([]);
+
+  const clearTimers = useCallback(() => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    return clearTimers;
+  }, [clearTimers]);
 
   const finishRound = useCallback(
     (cleared: number) => {
@@ -102,17 +111,10 @@ export function FireflyPopGame({ level, realm, onGoalReached, onExit }: FireflyP
       setStatus('won');
       playBattleSfx('victory');
       const stars = cleared >= goalLines ? 3 : cleared >= Math.ceil(goalLines * 0.5) ? 2 : 1;
-      window.setTimeout(() => onGoalReached(stars), 850);
+      timersRef.current.push(window.setTimeout(() => onGoalReached(stars), 850));
     },
     [goalLines, onGoalReached]
   );
-
-  // Silent 60s background pacing
-  useEffect(() => {
-    if (status !== 'playing') return;
-    const id = window.setTimeout(() => finishRound(linesRef.current), SILENT_ROUND_MS);
-    return () => window.clearTimeout(id);
-  }, [status, finishRound]);
 
   const activePiece = tray[selectedIdx] ?? null;
 
@@ -132,6 +134,7 @@ export function FireflyPopGame({ level, realm, onGoalReached, onExit }: FireflyP
   }, [activePiece, hoverCell, grid]);
 
   const handleReset = () => {
+    clearTimers();
     finishedRef.current = false;
     linesRef.current = 0;
     const fresh = makeStarterGrid();
@@ -141,6 +144,7 @@ export function FireflyPopGame({ level, realm, onGoalReached, onExit }: FireflyP
     setHoverCell(null);
     setLinesCleared(0);
     setBlastBanner(null);
+    setFlashingCells(new Set());
     setStatus('playing');
   };
 
@@ -204,13 +208,13 @@ export function FireflyPopGame({ level, realm, onGoalReached, onExit }: FireflyP
         }
       });
       setFlashingCells(flash);
-      window.setTimeout(() => setFlashingCells(new Set()), 360);
+      timersRef.current.push(window.setTimeout(() => setFlashingCells(new Set()), 360));
 
       const newTotal = linesRef.current + clearedNow;
       linesRef.current = newTotal;
       setLinesCleared(newTotal);
       setBlastBanner(clearedNow >= 2 ? `MEGA ${clearedNow}× BLOCK BLAST!` : 'LINE BLAST!');
-      window.setTimeout(() => setBlastBanner(null), 1100);
+      timersRef.current.push(window.setTimeout(() => setBlastBanner(null), 1100));
       playBattleSfx('victory');
 
       if (newTotal >= goalLines) {

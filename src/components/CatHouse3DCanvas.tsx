@@ -12,924 +12,579 @@ import {
   DEN_ITEM_IMAGES,
   DenEventKind,
   DenSceneId,
+  REAL_JESSICA_PLAY_IMG,
+  REAL_JESSICA_STAND_IMG,
 } from '../data/catHouseData';
+import { DEFAULT_OWNER_PROFILE, OwnerProfile } from '../data/ownerAvatarData';
 import { WarriorCat } from '../types';
+import { composeOwnerAvatar } from '../utils/ownerAvatarCompositor';
 
 export interface PetActionTrigger {
   id: number;
-  type: 'eat' | 'play' | 'brush' | 'nap' | 'pet' | 'bubbles' | 'mouse' | 'dance' | 'heal';
+  type:
+    | 'eat'
+    | 'play'
+    | 'brush'
+    | 'nap'
+    | 'bubbles'
+    | 'mouse'
+    | 'dance'
+    | 'heal';
   color?: string;
+  actionId?: string;
 }
 
-interface CatHouse3DCanvasProps {
+interface FinaDiveSpec {
+  id: string;
+  code: string;
+  name: string;
+  dd: number;
+  spins: number; // positive = forward somersaults, negative = back/inward
+  peak: number;
+  form: 'Tuck' | 'Pike';
+}
+
+const FINA_DIVES: Record<string, FinaDiveSpec> = {
+  dive_201c: {
+    id: 'dive_201c',
+    code: '201C',
+    name: 'Back Dive Tuck',
+    dd: 1.5,
+    spins: -0.75,
+    peak: 0.31,
+    form: 'Tuck',
+  },
+  dive_104c: {
+    id: 'dive_104c',
+    code: '104C',
+    name: 'Fwd Double Somersault Tuck',
+    dd: 2.2,
+    spins: 2.0,
+    peak: 0.38,
+    form: 'Tuck',
+  },
+  dive_103c: {
+    id: 'dive_103c',
+    code: '103C',
+    name: 'Fwd 1½ Somersaults Tuck',
+    dd: 1.6,
+    spins: 1.5,
+    peak: 0.34,
+    form: 'Tuck',
+  },
+  dive_401b: {
+    id: 'dive_401b',
+    code: '401B',
+    name: 'Inward Dive Pike',
+    dd: 1.5,
+    spins: -1.0,
+    peak: 0.33,
+    form: 'Pike',
+  },
+};
+
+const FINA_DIVE_ORDER = ['dive_201c', 'dive_104c', 'dive_103c', 'dive_401b'];
+
+const PDST_SWIM_SETS: Record<string, { label: string; split: string; stroke: string }> = {
+  pdst_50free: { label: '50m Freestyle Sprint', split: '29.42s', stroke: 'FREE' },
+  pdst_50fly: { label: '50m Butterfly Set', split: '33.18s', stroke: 'FLY' },
+  pdst_100im: { label: '100m IM Relay', split: '1:12.64', stroke: 'IM' },
+};
+
+export interface CatHouse3DCanvasProps {
   themeImage: string;
   themeId: string;
-  activeScene: DenSceneId;
+  activeScene?: DenSceneId;
   sceneCatSpot?: { x: number; y: number };
-  isBabyKitten: boolean;
+  isBabyKitten?: boolean;
   placedDecor: Record<CatHouseSlot, string | null>;
-  decorPositions: Record<CatHouseSlot, DecorPosition>;
-  arrangeMode: boolean;
-  featherWandMode: boolean;
-  catGrowthScale: number;
-  activeEventKind: DenEventKind | null;
+  decorPositions?: Record<CatHouseSlot, DecorPosition>;
+  arrangeMode?: boolean;
+  featherWandMode?: boolean;
+  catGrowthScale?: number;
+  activeEventKind?: DenEventKind | null;
   activeCat: WarriorCat;
+  ownerProfile?: OwnerProfile;
   equipped: AdventureProgress['equippedAccessories'];
   activeKit: CompanionKitItem | null;
   guestCats: WarriorCat[];
-  actionTrigger: PetActionTrigger | null;
+  actionTrigger?: PetActionTrigger | null;
   onPetCat: (cat: WarriorCat) => void;
-  onMoveDecor: (slot: CatHouseSlot, pos: DecorPosition) => void;
+  onTapOwner?: () => void;
+  onMoveDecor?: (slot: CatHouseSlot, pos: DecorPosition) => void;
   onInteractDecor?: (slot: CatHouseSlot, itemId: string) => void;
   onCatchReward?: (kind: 'bubble' | 'mouse' | 'firefly' | 'wand') => void;
   onTapActiveEvent?: () => void;
   onCanvasReady?: (canvas: HTMLCanvasElement | null) => void;
 }
 
-type CatPose = 'idle' | 'eat' | 'play' | 'sleep' | 'kitten';
-
-const rawPortraitImages: Record<string, HTMLImageElement> = {};
-let rawKittenImage: HTMLImageElement | null = null;
-const rawItemImages: Record<string, HTMLImageElement> = {};
-const processedSpriteCache = new Map<string, HTMLCanvasElement>();
-const processedPropCache = new Map<string, HTMLCanvasElement>();
-
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
+interface CutoutSprite {
+  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
 }
 
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '');
-  const full =
-    clean.length === 3
-      ? clean
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : clean;
-  const num = parseInt(full, 16);
-  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  alpha: number;
+  life: number;
+  maxLife: number;
+  kind: 'heart' | 'sparkle' | 'drop' | 'zzz' | 'petal' | 'crumb';
+  rot: number;
+  vrot: number;
 }
 
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
-  const max = Math.max(rn, gn, bn);
-  const min = Math.min(rn, gn, bn);
-  let h = 0;
-  let s = 0;
-  const l = (max + min) / 2;
-
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    switch (max) {
-      case rn:
-        h = (gn - bn) / d + (gn < bn ? 6 : 0);
-        break;
-      case gn:
-        h = (bn - rn) / d + 2;
-        break;
-      default:
-        h = (rn - gn) / d + 4;
-        break;
-    }
-    h /= 6;
-  }
-  return [h, s, l];
+interface FloatingBubble {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  hue: number;
+  wobble: number;
 }
 
-function hslToRgb(h: number, s: number, l: number): [number, number, number] {
-  if (s === 0) {
-    const v = Math.round(l * 255);
-    return [v, v, v];
-  }
-  const hue2rgb = (p: number, q: number, tInput: number) => {
-    let t = tInput;
-    if (t < 0) t += 1;
-    if (t > 1) t -= 1;
-    if (t < 1 / 6) return p + (q - p) * 6 * t;
-    if (t < 1 / 2) return q;
-    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
-    return p;
-  };
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  return [
-    Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
-    Math.round(hue2rgb(p, q, h) * 255),
-    Math.round(hue2rgb(p, q, h - 1 / 3) * 255),
-  ];
+interface TapRipple {
+  x: number;
+  y: number;
+  r: number;
+  maxR: number;
+  alpha: number;
+  color: string;
+}
+
+interface Firefly {
+  x: number;
+  y: number;
+  phase: number;
+  speed: number;
+  r: number;
+}
+
+const rawImageCache = new Map<string, HTMLImageElement>();
+const cutoutCache = new Map<string, CutoutSprite>();
+const cutoutPending = new Set<string>();
+
+function getRawImage(src: string): HTMLImageElement | null {
+  if (!src) return null;
+  const cached = rawImageCache.get(src);
+  if (cached) return cached.complete && cached.naturalWidth > 0 ? cached : null;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = src;
+  rawImageCache.set(src, img);
+  return null;
 }
 
 /**
- * Shared pure-white studio background flood-fill removal + 3-pixel edge defringing.
- * Used for both our Pixar 3D cats and Pixar 3D Den furniture assets!
+ * Flood-fills exterior near-white background to alpha=0 and trims empty padding
+ * so Pixar 3D character/cat/furniture sprites sit cleanly on their ground shadows.
  */
-function stripWhiteStudioBackground(data: Uint8ClampedArray, size: number, strictShadow = true) {
-  const total = size * size;
-  const isBg = new Uint8Array(total);
+function buildCutoutFromImage(img: HTMLImageElement, maxDim = 440): CutoutSprite {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  const scale = Math.min(1, maxDim / Math.max(iw, ih));
+  const cw = Math.max(16, Math.round(iw * scale));
+  const ch = Math.max(16, Math.round(ih * scale));
+
+  const tmp = document.createElement('canvas');
+  tmp.width = cw;
+  tmp.height = ch;
+  const ctx = tmp.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return { canvas: tmp, w: cw, h: ch };
+
+  ctx.drawImage(img, 0, 0, cw, ch);
+  const imgData = ctx.getImageData(0, 0, cw, ch);
+  const data = imgData.data;
+
+  const total = cw * ch;
+  const visited = new Uint8Array(total);
   const queue = new Int32Array(total);
   let head = 0;
   let tail = 0;
 
-  const isNeutralBackdrop = (idx: number) => {
-    const p = idx * 4;
-    const r = data[p];
-    const g = data[p + 1];
-    const b = data[p + 2];
-    const max = Math.max(r, g, b);
-    const min = Math.min(r, g, b);
-    const chroma = max - min;
-    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (strictShadow) {
-      return (lum >= 224 && chroma <= 19) || (lum >= 208 && chroma <= 12);
-    }
-    return (lum >= 232 && chroma <= 18) || (lum >= 218 && chroma <= 10);
+  const isExteriorBg = (idx: number) => {
+    const o = idx * 4;
+    if (data[o + 3] < 24) return true;
+    const r = data[o];
+    const g = data[o + 1];
+    const b = data[o + 2];
+    const spread = Math.max(r, g, b) - Math.min(r, g, b);
+    return r > 228 && g > 228 && b > 228 && spread < 24;
   };
 
-  const enqueue = (idx: number) => {
-    if (isBg[idx] || !isNeutralBackdrop(idx)) return;
-    isBg[idx] = 1;
+  const enqueue = (x: number, y: number) => {
+    const idx = y * cw + x;
+    if (visited[idx]) return;
+    if (!isExteriorBg(idx)) return;
+    visited[idx] = 1;
     queue[tail++] = idx;
   };
 
-  for (let x = 0; x < size; x++) {
-    enqueue(x);
-    enqueue((size - 1) * size + x);
+  for (let x = 0; x < cw; x++) {
+    enqueue(x, 0);
+    enqueue(x, ch - 1);
   }
-  for (let y = 0; y < size; y++) {
-    enqueue(y * size);
-    enqueue(y * size + (size - 1));
+  for (let y = 0; y < ch; y++) {
+    enqueue(0, y);
+    enqueue(cw - 1, y);
   }
 
   while (head < tail) {
     const idx = queue[head++];
-    const x = idx % size;
-    const y = (idx - x) / size;
-    if (x > 0) enqueue(idx - 1);
-    if (x < size - 1) enqueue(idx + 1);
-    if (y > 0) enqueue(idx - size);
-    if (y < size - 1) enqueue(idx + size);
+    data[idx * 4 + 3] = 0;
+    const x = idx % cw;
+    const y = (idx - x) / cw;
+    if (x > 0) enqueue(x - 1, y);
+    if (x < cw - 1) enqueue(x + 1, y);
+    if (y > 0) enqueue(x, y - 1);
+    if (y < ch - 1) enqueue(x, y + 1);
   }
 
-  for (let i = 0; i < total; i++) {
-    if (isBg[i]) data[i * 4 + 3] = 0;
-  }
+  // Soft 1px feathering on boundary pixels + compute tight opaque bounding box
+  let minX = cw;
+  let minY = ch;
+  let maxX = 0;
+  let maxY = 0;
 
-  const edgeDist = new Uint8Array(total);
-  for (let ring = 1; ring <= 3; ring++) {
-    for (let y = 1; y < size - 1; y++) {
-      const row = y * size;
-      for (let x = 1; x < size - 1; x++) {
-        const i = row + x;
-        if (isBg[i] || edgeDist[i] > 0) continue;
-        const hit =
-          ring === 1
-            ? isBg[i - 1] || isBg[i + 1] || isBg[i - size] || isBg[i + size]
-            : edgeDist[i - 1] === ring - 1 ||
-              edgeDist[i + 1] === ring - 1 ||
-              edgeDist[i - size] === ring - 1 ||
-              edgeDist[i + size] === ring - 1;
-        if (hit) edgeDist[i] = ring;
+  for (let y = 1; y < ch - 1; y++) {
+    for (let x = 1; x < cw - 1; x++) {
+      const idx = y * cw + x;
+      const o = idx * 4;
+      const a = data[o + 3];
+      if (a === 0) continue;
+      const touchesBg =
+        visited[idx - 1] || visited[idx + 1] || visited[idx - cw] || visited[idx + cw];
+      if (touchesBg) {
+        const luma = (data[o] + data[o + 1] + data[o + 2]) / 3;
+        if (luma > 205) {
+          data[o + 3] = Math.round(a * Math.max(0.12, (255 - luma) / 52));
+        }
       }
-    }
-  }
-
-  for (let i = 0; i < total; i++) {
-    const d = edgeDist[i];
-    if (!d) continue;
-    const p = i * 4;
-    const r = data[p];
-    const g = data[p + 1];
-    const b = data[p + 2];
-    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    const chroma = Math.max(r, g, b) - Math.min(r, g, b);
-
-    if (d === 1 && lum > 188 && chroma < 42) {
-      const factor = Math.max(0, Math.min(1, (226 - lum) / 42));
-      data[p + 3] = Math.round(255 * factor);
-    } else if (d === 2 && lum > 205 && chroma < 32) {
-      const factor = Math.max(0.15, Math.min(1, (236 - lum) / 34));
-      data[p + 3] = Math.round(255 * factor);
-    } else if (d === 3 && lum > 222 && chroma < 20) {
-      data[p + 3] = Math.round(data[p + 3] * 0.65);
-    }
-  }
-}
-
-/**
- * Clean border flood-fill alpha keying + 3-pixel halo/shadow cleanup so NO gray
- * or colored ghost shadow ever appears behind companion kits or guest cats!
- */
-function buildTransparentPixarSprite(
-  img: HTMLImageElement,
-  pose: CatPose,
-  coatKey: string,
-  furHex: string,
-  eyeHex: string,
-  keepNaturalGinger: boolean
-): HTMLCanvasElement {
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-  ctx.drawImage(img, 0, 0, size, size);
-
-  const imgData = ctx.getImageData(0, 0, size, size);
-  const data = imgData.data;
-  const total = size * size;
-  stripWhiteStudioBackground(data, size, true);
-
-  // Special canon-accurate coat for Brightheart: snowy white fur with soft ginger patches & bright blue eyes!
-  if (coatKey === 'brightheart') {
-    const [er, eg, eb] = hexToRgb(eyeHex);
-    const [eyeH, eyeS] = rgbToHsl(er, eg, eb);
-
-    for (let i = 0; i < total; i++) {
-      const p = i * 4;
-      if (data[p + 3] < 210) continue;
-
-      const x = i % size;
-      const y = (i - x) / size;
-      if (pose === 'eat' && x > size * 0.57 && y > size * 0.69) continue;
-      if (pose === 'play' && x > size * 0.81 && y > size * 0.24 && y < size * 0.56) continue;
-
-      const r = data[p];
-      const g = data[p + 1];
-      const b = data[p + 2];
-
-      // Luminous sky-blue eyes
-      if (g > r + 14 && g > b + 12) {
-        const [, srcS, srcL] = rgbToHsl(r, g, b);
-        const [nr, ng, nb] = hslToRgb(eyeH, Math.min(0.95, Math.max(srcS, eyeS * 0.9)), srcL);
-        data[p] = nr;
-        data[p + 1] = ng;
-        data[p + 2] = nb;
-        continue;
+      if (data[o + 3] > 28) {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
       }
-
-      // Protect pink nose & inner ears
-      if (r > g + 18 && r > b + 12 && b >= g - 10 && r - b < 58 && y < size * 0.45) {
-        continue;
-      }
-
-      const [srcH, srcS, srcL] = rgbToHsl(r, g, b);
-      if (srcS < 0.08 && srcL > 0.78) continue;
-
-      // Soft organic ginger patches on upper ear/crown, right shoulder/back, and tail tip!
-      const nx = x / size;
-      const ny = y / size;
-      const inGingerPatch =
-        Math.hypot((nx - 0.59) * 1.1, (ny - 0.21) * 1.3) < 0.14 ||
-        Math.hypot((nx - 0.36) * 0.95, (ny - 0.52) * 1.1) < 0.16 ||
-        Math.hypot((nx - 0.22) * 1.2, (ny - 0.38) * 1.1) < 0.11;
-
-      if (inGingerPatch) {
-        // Keep natural warm ginger-orange patch slightly brightened!
-        const [nr, ng, nb] = hslToRgb(srcH, Math.min(0.85, srcS * 1.05), Math.min(0.88, srcL * 1.04));
-        data[p] = nr;
-        data[p + 1] = ng;
-        data[p + 2] = nb;
-      } else {
-        // Soft luminous snowy-white fur with gentle warm shading!
-        const outL = Math.min(0.97, 0.54 + srcL * 0.45);
-        const [nr, ng, nb] = hslToRgb(0.08, srcS * 0.12, outL);
-        data[p] = nr;
-        data[p + 1] = ng;
-        data[p + 2] = nb;
-      }
-    }
-    ctx.putImageData(imgData, 0, 0);
-    return canvas;
-  }
-
-  // Pass 3: Coat & Eye color-grading (ONLY on solid opaque fur pixels so edges stay 100% halo-free!)
-  if (!keepNaturalGinger) {
-    const [tr, tg, tb] = hexToRgb(furHex);
-    const [targetH, targetS, targetL] = rgbToHsl(tr, tg, tb);
-    const [er, eg, eb] = hexToRgb(eyeHex);
-    const [eyeH, eyeS] = rgbToHsl(er, eg, eb);
-    const isGrayOrWhite = targetS < 0.22;
-    const isDarkCoat = targetL < 0.36;
-
-    for (let i = 0; i < total; i++) {
-      const p = i * 4;
-      if (data[p + 3] < 210) continue;
-
-      const x = i % size;
-      const y = (i - x) / size;
-
-      if (pose === 'eat' && x > size * 0.57 && y > size * 0.69) continue;
-      if (pose === 'play' && x > size * 0.81 && y > size * 0.24 && y < size * 0.56) continue;
-
-      const r = data[p];
-      const g = data[p + 1];
-      const b = data[p + 2];
-
-      if (g > r + 14 && g > b + 12) {
-        const [, srcS, srcL] = rgbToHsl(r, g, b);
-        const [nr, ng, nb] = hslToRgb(eyeH, Math.min(0.95, Math.max(srcS, eyeS * 0.85)), srcL);
-        data[p] = nr;
-        data[p + 1] = ng;
-        data[p + 2] = nb;
-        continue;
-      }
-
-      if (r > g + 18 && r > b + 12 && b >= g - 10 && r - b < 58 && y < size * 0.45) {
-        continue;
-      }
-
-      const [srcH, srcS, srcL] = rgbToHsl(r, g, b);
-      if (srcS < 0.08 && srcL > 0.78) continue;
-
-      const isWarmFur = srcH <= 0.16 || srcH >= 0.94;
-      if (!isWarmFur && srcS > 0.25) continue;
-
-      const creamFactor = srcL > 0.82 && srcS < 0.35 ? 0.32 : 1.0;
-
-      const outH = targetH;
-      let outS = isGrayOrWhite
-        ? srcS * 0.14 + targetS * 0.65
-        : Math.min(0.86, srcS * 0.55 + targetS * 0.52);
-
-      let outL = srcL;
-      if (isDarkCoat) {
-        outL = Math.max(0.08, srcL * (0.58 + targetL * 0.9));
-      } else if (targetL > 0.72) {
-        outL = Math.min(0.95, srcL * 0.65 + targetL * 0.42);
-      } else {
-        outL = Math.max(0.12, Math.min(0.92, srcL * 0.78 + (targetL - 0.52) * 0.45));
-      }
-
-      if (creamFactor < 1) {
-        outS = srcS * (1 - creamFactor) + outS * creamFactor;
-        outL = srcL * (1 - creamFactor) + outL * creamFactor;
-      }
-
-      const [nr, ng, nb] = hslToRgb(outH, outS, outL);
-      data[p] = nr;
-      data[p + 1] = ng;
-      data[p + 2] = nb;
     }
   }
 
   ctx.putImageData(imgData, 0, 0);
-  return canvas;
-}
 
-/**
- * Extracts each unique Pixar 3D Den furniture illustration cleanly with pure-white
- * flood-fill transparency — zero shared templates or muddy tint clones!
- */
-function getProcessedPropSprite(itemId: string): HTMLCanvasElement | null {
-  const img = rawItemImages[itemId];
-  if (!img) return null;
-  const cacheKey = `prop_unique:${itemId}`;
-  const cached = processedPropCache.get(cacheKey);
-  if (cached) return cached;
-
-  const size = 440;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-  ctx.drawImage(img, 0, 0, size, size);
-
-  const imgData = ctx.getImageData(0, 0, size, size);
-  stripWhiteStudioBackground(imgData.data, size, false);
-  ctx.putImageData(imgData, 0, 0);
-  processedPropCache.set(cacheKey, canvas);
-  return canvas;
-}
-
-/**
- * Extracts each authentic home-page colored-pencil Warrior Cat portrait cleanly
- * with pure-white outer flood-fill removal so white fur chests & whiskers stay intact!
- */
-function getProcessedPortraitSprite(catId: string): HTMLCanvasElement | null {
-  const img = rawPortraitImages[catId];
-  if (!img) return null;
-  const cacheKey = `pencil_portrait_v1:${catId}`;
-  const cached = processedSpriteCache.get(cacheKey);
-  if (cached) return cached;
-
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-  ctx.drawImage(img, 0, 0, size, size);
-
-  const imgData = ctx.getImageData(0, 0, size, size);
-  stripWhiteStudioBackground(imgData.data, size, false);
-  ctx.putImageData(imgData, 0, 0);
-  processedSpriteCache.set(cacheKey, canvas);
-  return canvas;
-}
-
-function getProcessedSprite(
-  pose: CatPose,
-  coatKey: string,
-  furHex: string,
-  eyeHex: string,
-  keepNaturalGinger: boolean
-): HTMLCanvasElement | null {
-  // Authentic home-page colored-pencil Warrior Cat portraits for Apprentice / Young / Adult & Guests!
-  if (pose !== 'kitten' && !coatKey.startsWith('kit_')) {
-    const portrait = getProcessedPortraitSprite(coatKey);
-    if (portrait) return portrait;
+  if (maxX <= minX || maxY <= minY) {
+    return { canvas: tmp, w: cw, h: ch };
   }
 
-  // Colored-pencil Baby Kitten (tinted gently per cat coat or natural warm ginger!)
-  if (!rawKittenImage) return null;
-  const cacheKey = `pencil_kit_v1:${coatKey}`;
-  const cached = processedSpriteCache.get(cacheKey);
-  if (cached) return cached;
-  const built = buildTransparentPixarSprite(
-    rawKittenImage,
-    'kitten',
-    coatKey,
-    furHex,
-    eyeHex,
-    keepNaturalGinger
-  );
-  processedSpriteCache.set(cacheKey, built);
-  return built;
-}
+  const pad = 2;
+  const sx = Math.max(0, minX - pad);
+  const sy = Math.max(0, minY - pad);
+  const sw = Math.min(cw - sx, maxX - minX + 1 + pad * 2);
+  const sh = Math.min(ch - sy, maxY - minY + 1 + pad * 2);
 
-const NATURAL_GINGER_IDS = new Set(['firestar', 'squirrelflight', 'leafpool']);
-
-interface FloatingEffect {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  kind: 'heart' | 'sparkle' | 'zzz' | 'ripple' | 'note';
-  color: string;
-  size: number;
-  life: number;
-  maxLife: number;
-  rot: number;
-}
-
-interface FloatingBubble {
-  x: number; // normalized 0..1
-  y: number; // normalized 0..1
-  vx: number;
-  vy: number;
-  r: number; // px radius
-  phase: number;
-  hue: number;
-}
-
-interface AmbientMote {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  size: number;
-  phase: number;
-}
-
-interface CatHitbox {
-  cat: WarriorCat;
-  x: number;
-  y: number;
-  radius: number;
-  isMain: boolean;
-  guestIdx: number;
-}
-
-interface PropHitbox {
-  slot: CatHouseSlot;
-  itemId: string;
-  cx: number;
-  cy: number;
-  rx: number;
-  ry: number;
-  anchorX: number;
-  anchorY: number;
-}
-
-function drawHeartShape(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
-  ctx.beginPath();
-  ctx.moveTo(x, y + r * 0.35);
-  ctx.bezierCurveTo(x - r, y - r * 0.45, x - r * 1.1, y + r * 0.6, x, y + r * 1.15);
-  ctx.bezierCurveTo(x + r * 1.1, y + r * 0.6, x + r, y - r * 0.45, x, y + r * 0.35);
-  ctx.closePath();
-}
-
-function drawFourPointStar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
-  ctx.beginPath();
-  for (let i = 0; i < 8; i++) {
-    const ang = (i * Math.PI) / 4;
-    const rad = i % 2 === 0 ? r : r * 0.36;
-    const px = x + Math.cos(ang) * rad;
-    const py = y + Math.sin(ang) * rad;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
+  const trimmed = document.createElement('canvas');
+  trimmed.width = sw;
+  trimmed.height = sh;
+  const tCtx = trimmed.getContext('2d');
+  if (tCtx) {
+    tCtx.drawImage(tmp, sx, sy, sw, sh, 0, 0, sw, sh);
   }
-  ctx.closePath();
+  return { canvas: trimmed, w: sw, h: sh };
 }
 
-function clampDecorPos(slot: CatHouseSlot, x: number, y: number): DecorPosition {
-  if (slot === 'lights') {
-    return {
-      x: Math.max(0.12, Math.min(0.88, x)),
-      y: Math.max(0.14, Math.min(0.48, y)),
+function getCutoutSprite(src: string, maxDim = 440): CutoutSprite | null {
+  if (!src) return null;
+  const key = `${src}::${maxDim}`;
+  const existing = cutoutCache.get(key);
+  if (existing) return existing;
+
+  if (!cutoutPending.has(key)) {
+    cutoutPending.add(key);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        cutoutCache.set(key, buildCutoutFromImage(img, maxDim));
+      } catch {
+        // Ignore tainted canvas errors
+      } finally {
+        cutoutPending.delete(key);
+      }
     };
+    img.onerror = () => {
+      cutoutPending.delete(key);
+    };
+    img.src = src;
   }
-  return {
-    x: Math.max(0.10, Math.min(0.90, x)),
-    y: Math.max(0.60, Math.min(0.90, y)),
-  };
+  return null;
 }
 
-/**
- * Rich painterly storybook woven floor rug with soft braided fringe, concentric
- * textile grain, warm floorboard ambient occlusion, and delicate woodland motifs.
- */
-function drawStorybookRug(
+function drawCoverBackground(
   ctx: CanvasRenderingContext2D,
-  rx: number,
-  ry: number,
+  img: HTMLImageElement,
   w: number,
   h: number,
-  id: string,
-  isDragging: boolean
+  px: number,
+  py: number
 ) {
-  const radX = Math.min(205, Math.max(115, w * 0.21));
-  const radY = Math.min(52, Math.max(30, h * 0.092));
-
-  ctx.save();
-  ctx.translate(rx, ry);
-  if (isDragging) {
-    ctx.translate(0, -10);
-    ctx.scale(1.05, 1.05);
+  const overshoot = 1.055;
+  const targetW = w * overshoot;
+  const targetH = h * overshoot;
+  const imgRatio = img.naturalWidth / img.naturalHeight;
+  const boxRatio = targetW / targetH;
+  let drawW = targetW;
+  let drawH = targetH;
+  if (imgRatio > boxRatio) {
+    drawW = targetH * imgRatio;
+  } else {
+    drawH = targetW / imgRatio;
   }
+  const dx = (w - drawW) / 2 + px;
+  const dy = (h - drawH) / 2 + py;
+  ctx.drawImage(img, dx, dy, drawW, drawH);
+}
 
-  // Soft warm ambient occlusion grounded onto the wooden Den floor
-  const shadow = ctx.createRadialGradient(0, isDragging ? 14 : 5, radX * 0.35, 0, isDragging ? 14 : 5, radX * 1.12);
-  shadow.addColorStop(0, isDragging ? 'rgba(34, 18, 10, 0.34)' : 'rgba(34, 18, 10, 0.26)');
-  shadow.addColorStop(1, 'rgba(34, 18, 10, 0)');
-  ctx.fillStyle = shadow;
+function drawWovenRug(
+  ctx: CanvasRenderingContext2D,
+  itemId: string,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // Soft floor contact shadow
+  ctx.fillStyle = 'rgba(26, 15, 9, 0.24)';
   ctx.beginPath();
-  ctx.ellipse(0, isDragging ? 14 : 5, radX * 1.12, radY * 1.18, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 5, rx * 1.03, ry * 1.04, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Hand-braided scalloped woven fringe around perimeter
-  const fringeColor =
-    id === 'daisy_rug' ? '#e8d5b3' : id === 'heart_petal_rug' ? '#f5bfd2' : '#d8b467';
-  ctx.fillStyle = fringeColor;
-  const fringeCount = 34;
-  for (let i = 0; i < fringeCount; i++) {
-    const a = (i / fringeCount) * Math.PI * 2;
-    const fx = Math.cos(a) * (radX + 3.5);
-    const fy = Math.sin(a) * (radY + 2.2);
+  if (itemId === 'daisy_rug') {
+    ctx.fillStyle = '#f6e8cf';
+    ctx.strokeStyle = '#cca772';
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.ellipse(fx, fy, 7.5, 3.8, a * 0.12, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
-  }
+    ctx.stroke();
 
-  if (id === 'daisy_rug') {
-    const base = ctx.createRadialGradient(-radX * 0.2, -radY * 0.3, 8, 0, 0, radX);
-    base.addColorStop(0, '#fff9ee');
-    base.addColorStop(0.65, '#f2e1c3');
-    base.addColorStop(1, '#d8be92');
-    ctx.fillStyle = base;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, radX, radY, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Subtle concentric woven braid texture
-    for (let r = 0.88; r >= 0.25; r -= 0.16) {
-      ctx.strokeStyle = 'rgba(155, 118, 72, 0.22)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, radX * r, radY * r, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // Embroidered woodland daisies & tiny sage leaves
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const dx = Math.cos(a) * radX * 0.74;
-      const dy = Math.sin(a) * radY * 0.72;
-      ctx.fillStyle = '#5c8c55';
-      ctx.beginPath();
-      ctx.ellipse(dx + 8, dy + 1, 6, 2.6, a, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fffdf8';
-      ctx.beginPath();
-      ctx.ellipse(dx, dy, 8.5, 4.4, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#eab308';
-      ctx.beginPath();
-      ctx.ellipse(dx, dy, 3.4, 2, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (id === 'heart_petal_rug') {
-    const grad = ctx.createRadialGradient(-radX * 0.18, -radY * 0.3, 10, 0, 0, radX);
-    grad.addColorStop(0, '#fde2ec');
-    grad.addColorStop(0.55, '#f3a4c0');
-    grad.addColorStop(1, '#c95c84');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, radX, radY, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Cream woven stitched rings
-    ctx.strokeStyle = 'rgba(255, 245, 249, 0.75)';
-    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = '#dfc598';
+    ctx.lineWidth = 1.6;
     ctx.setLineDash([7, 5]);
     ctx.beginPath();
-    ctx.ellipse(0, 0, radX * 0.84, radY * 0.82, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, rx * 0.76, ry * 0.74, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Soft embroidered rosebud hearts
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      ctx.fillStyle = 'rgba(255, 240, 245, 0.8)';
-      drawHeartShape(ctx, Math.cos(a) * radX * 0.62, Math.sin(a) * radY * 0.58 - 3, 5.5);
+      const fx = Math.cos(a) * rx * 0.68;
+      const fy = Math.sin(a) * ry * 0.66;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(fx, fy, Math.max(4, rx * 0.065), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#eab308';
+      ctx.beginPath();
+      ctx.arc(fx, fy, Math.max(2, rx * 0.028), 0, Math.PI * 2);
       ctx.fill();
     }
-  } else {
-    // Silverpelt Velvet Constellation Rug
-    const grad = ctx.createRadialGradient(-radX * 0.15, -radY * 0.25, 10, 0, 0, radX);
-    grad.addColorStop(0, '#5a4a94');
-    grad.addColorStop(0.65, '#352b63');
-    grad.addColorStop(1, '#201942');
-    ctx.fillStyle = grad;
+  } else if (itemId === 'heart_petal_rug') {
+    ctx.fillStyle = '#f9b3cb';
+    ctx.strokeStyle = '#d4638c';
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.ellipse(0, 0, radX, radY, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
-
-    ctx.strokeStyle = 'rgba(245, 203, 92, 0.78)';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, radX * 0.86, radY * 0.84, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Golden embroidered constellation lines & stars
-    ctx.strokeStyle = 'rgba(253, 230, 138, 0.35)';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#fff0f6';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 6]);
     ctx.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + 0.2;
-      const sx = Math.cos(a) * radX * 0.62;
-      const sy = Math.sin(a) * radY * 0.60;
-      if (i === 0) ctx.moveTo(sx, sy);
-      else ctx.lineTo(sx, sy);
-    }
-    ctx.closePath();
+    ctx.ellipse(0, 0, rx * 0.8, ry * 0.78, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Center heart
+    const s = Math.min(rx, ry) * 0.52;
+    ctx.fillStyle = '#fff0f6';
+    ctx.beginPath();
+    ctx.moveTo(0, s * 0.75);
+    ctx.bezierCurveTo(-s * 1.1, s * 0.1, -s * 0.9, -s * 0.85, 0, -s * 0.25);
+    ctx.bezierCurveTo(s * 0.9, -s * 0.85, s * 1.1, s * 0.1, 0, s * 0.75);
+    ctx.fill();
+  } else {
+    // StarClan constellation rug
+    ctx.fillStyle = '#332961';
+    ctx.strokeStyle = '#f3c65f';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#fde68a';
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + 0.2;
-      drawFourPointStar(ctx, Math.cos(a) * radX * 0.62, Math.sin(a) * radY * 0.60, 6.2);
-      ctx.fill();
-    }
-  }
-
-  ctx.restore();
-}
-
-function drawArrangeRing(
-  ctx: CanvasRenderingContext2D,
-  hb: PropHitbox,
-  isDragging: boolean,
-  t: number
-) {
-  ctx.save();
-  const pulse = 0.75 + Math.sin(t * 4.5) * 0.25;
-  ctx.strokeStyle = isDragging
-    ? 'rgba(250, 204, 21, 0.98)'
-    : `rgba(255, 248, 220, ${0.72 * pulse})`;
-  ctx.lineWidth = isDragging ? 3.2 : 2.2;
-  ctx.setLineDash(isDragging ? [] : [7, 5]);
-  ctx.beginPath();
-  ctx.roundRect(hb.cx - hb.rx - 4, hb.cy - hb.ry - 4, (hb.rx + 4) * 2, (hb.ry + 4) * 2, 18);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Small crisp drag handle pill at top edge
-  const label = isDragging ? 'Moving...' : 'Drag';
-  ctx.font = '700 11px "Plus Jakarta Sans", system-ui, sans-serif';
-  const tw = ctx.measureText(label).width + 16;
-  const px = hb.cx - tw / 2;
-  const py = hb.cy - hb.ry - 24;
-  ctx.fillStyle = isDragging ? '#d94b75' : 'rgba(41, 33, 48, 0.82)';
-  ctx.beginPath();
-  ctx.roundRect(px, py, tw, 20, 10);
-  ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, hb.cx, py + 10.5);
-  ctx.restore();
-}
-
-function drawBackAccessory(
-  ctx: CanvasRenderingContext2D,
-  backId: string | null,
-  drawW: number,
-  drawH: number,
-  t: number
-) {
-  if (!backId) return;
-  ctx.save();
-  const bx = -drawW * 0.08;
-  const by = -drawH * 0.5;
-
-  if (backId === 'crystal_wings') {
-    const flap = Math.sin(t * 4.5) * 0.14;
-    [-1, 1].forEach((side) => {
-      ctx.save();
-      ctx.translate(bx + side * drawW * 0.06, by);
-      ctx.rotate(side * (0.32 + flap));
-      const grad = ctx.createRadialGradient(0, -drawH * 0.06, 4, 0, -drawH * 0.06, drawW * 0.24);
-      grad.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
-      grad.addColorStop(0.5, 'rgba(196, 181, 253, 0.65)');
-      grad.addColorStop(1, 'rgba(244, 114, 182, 0.45)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.ellipse(
-        side * drawW * 0.13,
-        -drawH * 0.06,
-        drawW * 0.16,
-        drawH * 0.085,
-        side * -0.4,
-        0,
-        Math.PI * 2
-      );
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-      ctx.restore();
-    });
-  } else if (backId === 'lavender_cape') {
-    const grad = ctx.createLinearGradient(bx - drawW * 0.24, by, bx + drawW * 0.08, by + drawH * 0.28);
-    grad.addColorStop(0, '#8b5cf6');
-    grad.addColorStop(1, '#5b21b6');
-    ctx.fillStyle = grad;
+    const stars = [
+      [-0.45, 0.0],
+      [-0.15, -0.32],
+      [0.2, 0.24],
+      [0.46, -0.14],
+      [0.0, 0.36],
+    ];
+    ctx.strokeStyle = 'rgba(253, 230, 138, 0.55)';
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(bx + drawW * 0.08, by - drawH * 0.04);
-    ctx.quadraticCurveTo(bx - drawW * 0.26, by + drawH * 0.04, bx - drawW * 0.28, by + drawH * 0.28);
-    ctx.quadraticCurveTo(bx - drawW * 0.06, by + drawH * 0.34, bx + drawW * 0.06, by + drawH * 0.22);
-    ctx.closePath();
-    ctx.fill();
+    stars.forEach(([sx, sy], idx) => {
+      if (idx === 0) ctx.moveTo(sx * rx, sy * ry);
+      else ctx.lineTo(sx * rx, sy * ry);
+    });
+    ctx.stroke();
+    stars.forEach(([sx, sy]) => {
+      ctx.beginPath();
+      ctx.arc(sx * rx, sy * ry, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    });
   }
   ctx.restore();
 }
 
-function drawFrontAccessories(
+function drawCatAccessories(
   ctx: CanvasRenderingContext2D,
   equipped: AdventureProgress['equippedAccessories'],
+  cx: number,
+  topY: number,
   drawW: number,
-  drawH: number,
-  pose: CatPose
+  drawH: number
 ) {
-  if (pose === 'sleep') return;
-  ctx.save();
-
-  const headX =
-    pose === 'kitten' ? drawW * 0.015 : pose === 'idle' ? drawW * 0.075 : drawW * 0.19;
-  const headY =
-    pose === 'kitten'
-      ? -drawH * 0.83
-      : pose === 'idle'
-        ? -drawH * 0.805
-        : pose === 'eat'
-          ? -drawH * 0.745
-          : -drawH * 0.775;
-
-  if (equipped.head === 'daisy_crown') {
-    const petals = [-0.07, -0.025, 0.025, 0.07];
-    ctx.strokeStyle = '#3f8a4c';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(headX, headY + drawH * 0.03, drawW * 0.095, Math.PI * 1.15, Math.PI * 1.85);
-    ctx.stroke();
-    petals.forEach((ox, idx) => {
-      const px = headX + drawW * ox;
-      const py = headY + (idx === 0 || idx === 3 ? drawH * 0.014 : 0);
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(px, py, drawW * 0.024, 0, Math.PI * 2);
-      ctx.fill();
+  // Head accessory
+  if (equipped.head) {
+    ctx.save();
+    ctx.translate(cx, topY + drawH * 0.12);
+    if (equipped.head.includes('crown') || equipped.head.includes('tiara')) {
       ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#a16207';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(px, py, drawW * 0.011, 0, Math.PI * 2);
+      ctx.moveTo(-20, 6);
+      ctx.lineTo(-24, -10);
+      ctx.lineTo(-10, -2);
+      ctx.lineTo(0, -16);
+      ctx.lineTo(10, -2);
+      ctx.lineTo(24, -10);
+      ctx.lineTo(20, 6);
+      ctx.closePath();
       ctx.fill();
-    });
-  } else if (equipped.head === 'blossom_halo') {
-    const blossoms = [-0.075, -0.025, 0.025, 0.075];
-    blossoms.forEach((ox, idx) => {
-      const px = headX + drawW * ox;
-      const py = headY + (idx === 0 || idx === 3 ? drawH * 0.014 : -drawH * 0.004);
-      ctx.fillStyle = '#fbcfe8';
-      ctx.beginPath();
-      ctx.arc(px, py, drawW * 0.026, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = '#ec4899';
       ctx.beginPath();
-      ctx.arc(px, py, drawW * 0.01, 0, Math.PI * 2);
+      ctx.arc(0, -1, 3.5, 0, Math.PI * 2);
       ctx.fill();
-    });
-  } else if (equipped.head === 'starlight_tiara') {
-    ctx.fillStyle = '#facc15';
-    ctx.strokeStyle = '#b45309';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(headX - drawW * 0.075, headY + drawH * 0.015);
-    ctx.lineTo(headX - drawW * 0.045, headY - drawH * 0.035);
-    ctx.lineTo(headX, headY - drawH * 0.06);
-    ctx.lineTo(headX + drawW * 0.045, headY - drawH * 0.035);
-    ctx.lineTo(headX + drawW * 0.075, headY + drawH * 0.015);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#e0f2fe';
-    drawFourPointStar(ctx, headX, headY - drawH * 0.022, drawW * 0.018);
-    ctx.fill();
-  }
-
-  if ((pose === 'idle' || pose === 'kitten') && equipped.neck) {
-    const nx = pose === 'kitten' ? drawW * 0.01 : drawW * 0.095;
-    const ny = pose === 'kitten' ? -drawH * 0.45 : -drawH * 0.535;
-    if (equipped.neck === 'bell_collar') {
-      ctx.strokeStyle = '#d94b75';
-      ctx.lineWidth = Math.max(4, drawW * 0.024);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(nx, ny - drawH * 0.055, drawW * 0.095, Math.PI * 0.24, Math.PI * 0.78);
-      ctx.stroke();
-      ctx.fillStyle = '#facc15';
-      ctx.strokeStyle = '#b45309';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(nx + drawW * 0.01, ny + drawH * 0.042, drawW * 0.026, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    } else if (equipped.neck === 'butterfly_bow') {
+    } else if (equipped.head.includes('flower') || equipped.head.includes('blossom')) {
+      const colors = ['#f472b6', '#fde047', '#ffffff', '#fb7185', '#c084fc'];
+      colors.forEach((col, i) => {
+        const fx = -20 + i * 10;
+        const fy = Math.abs(i - 2) * 2.5;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(fx, fy, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(fx, fy, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    } else {
+      // Cute pink bow
       ctx.fillStyle = '#f472b6';
+      ctx.strokeStyle = '#be185d';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.ellipse(nx - drawW * 0.032, ny + drawH * 0.03, drawW * 0.036, drawH * 0.022, -0.25, 0, Math.PI * 2);
-      ctx.ellipse(nx + drawW * 0.038, ny + drawH * 0.03, drawW * 0.036, drawH * 0.022, 0.25, 0, Math.PI * 2);
+      ctx.ellipse(-10, 0, 10, 6, -0.2, 0, Math.PI * 2);
+      ctx.ellipse(10, 0, 10, 6, 0.2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#be185d';
-      ctx.beginPath();
-      ctx.arc(nx + drawW * 0.003, ny + drawH * 0.03, drawW * 0.015, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (equipped.neck === 'moonstone_pendant') {
-      ctx.strokeStyle = '#93c5fd';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(nx, ny - drawH * 0.045, drawW * 0.09, Math.PI * 0.24, Math.PI * 0.78);
       ctx.stroke();
-      const gemGlow = ctx.createRadialGradient(nx, ny + drawH * 0.045, 1, nx, ny + drawH * 0.045, drawW * 0.048);
-      gemGlow.addColorStop(0, '#ffffff');
-      gemGlow.addColorStop(0.5, '#38bdf8');
-      gemGlow.addColorStop(1, 'rgba(56,189,248,0)');
-      ctx.fillStyle = gemGlow;
+      ctx.fillStyle = '#fbcfe8';
       ctx.beginPath();
-      ctx.arc(nx, ny + drawH * 0.045, drawW * 0.048, 0, Math.PI * 2);
+      ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   }
-  ctx.restore();
+
+  // Neck accessory
+  if (equipped.neck) {
+    ctx.save();
+    ctx.translate(cx, topY + drawH * 0.56);
+    ctx.strokeStyle = equipped.neck.includes('leaf')
+      ? '#22c55e'
+      : equipped.neck.includes('star')
+        ? '#7c3aed'
+        : '#f43f5e';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, -8, Math.max(16, drawW * 0.22), 0.28 * Math.PI, 0.72 * Math.PI);
+    ctx.stroke();
+    ctx.fillStyle = '#fde047';
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, Math.max(11, drawW * 0.14), 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
 }
+
+function isClassicOwnerLook(profile: OwnerProfile): boolean {
+  return (
+    profile.topId === 'white_tee' &&
+    profile.bottomId === 'denim_flare' &&
+    profile.hairStyle === 'bob_bangs' &&
+    profile.hairColor === 'espresso' &&
+    profile.accessoryId === 'none' &&
+    (profile.skinTone === 'porcelain' || profile.skinTone === 'warm_ivory')
+  );
+}
+
+const DECOR_SIZE_RATIO: Record<CatHouseSlot, number> = {
+  tower: 0.34,
+  bed: 0.22,
+  plant: 0.24,
+  rug: 0.25,
+  lights: 0.26,
+  toy: 0.17,
+};
 
 export function CatHouse3DCanvas({
   themeImage,
   themeId,
-  activeScene,
+  activeScene = 'den',
   sceneCatSpot,
-  isBabyKitten,
+  isBabyKitten = false,
   placedDecor,
   decorPositions,
-  arrangeMode,
-  featherWandMode,
-  catGrowthScale,
-  activeEventKind,
+  arrangeMode = false,
+  featherWandMode = false,
+  catGrowthScale = 1,
+  activeEventKind = null,
   activeCat,
+  ownerProfile = DEFAULT_OWNER_PROFILE,
   equipped,
   activeKit,
   guestCats,
   actionTrigger,
   onPetCat,
+  onTapOwner,
   onMoveDecor,
   onInteractDecor,
   onCatchReward,
@@ -937,7 +592,9 @@ export function CatHouse3DCanvas({
   onCanvasReady,
 }: CatHouse3DCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const customOwnerUrlRef = useRef<string | null>(null);
 
+  // Keep latest props available inside animation loop without restarting RAF
   const propsRef = useRef({
     themeImage,
     themeId,
@@ -945,16 +602,18 @@ export function CatHouse3DCanvas({
     sceneCatSpot,
     isBabyKitten,
     placedDecor,
-    decorPositions,
+    decorPositions: decorPositions || DEFAULT_DECOR_POSITIONS,
     arrangeMode,
     featherWandMode,
     catGrowthScale,
     activeEventKind,
     activeCat,
+    ownerProfile,
     equipped,
     activeKit,
     guestCats,
     onPetCat,
+    onTapOwner,
     onMoveDecor,
     onInteractDecor,
     onCatchReward,
@@ -967,1920 +626,1532 @@ export function CatHouse3DCanvas({
     sceneCatSpot,
     isBabyKitten,
     placedDecor,
-    decorPositions,
+    decorPositions: decorPositions || DEFAULT_DECOR_POSITIONS,
     arrangeMode,
     featherWandMode,
     catGrowthScale,
     activeEventKind,
     activeCat,
+    ownerProfile,
     equipped,
     activeKit,
     guestCats,
     onPetCat,
+    onTapOwner,
     onMoveDecor,
     onInteractDecor,
     onCatchReward,
     onTapActiveEvent,
   };
 
+  // Pre-compose custom Boutique outfit if Jessica changed away from her default classic Pixar look
+  const ownerSpecKey = `${ownerProfile.hairStyle}|${ownerProfile.hairColor}|${ownerProfile.skinTone}|${ownerProfile.topId}|${ownerProfile.bottomId}|${ownerProfile.accessoryId}`;
   useEffect(() => {
-    onCanvasReady?.(canvasRef.current);
-    return () => onCanvasReady?.(null);
-  }, [onCanvasReady]);
-
-  const roomBgRef = useRef<{ src: string; img: HTMLImageElement | null }>({
-    src: '',
-    img: null,
-  });
-
-  const simRef = useRef({
-    catX: 0.52,
-    catY: 0.80,
-    targetX: 0.52,
-    targetY: 0.80,
-    facing: 1,
-    kitX: 0.36,
-    kitY: 0.82,
-    kitFacing: 1,
-    actionMode: 'idle' as
-      | 'idle'
-      | 'eat'
-      | 'play'
-      | 'brush'
-      | 'nap'
-      | 'perch'
-      | 'sniff'
-      | 'knead'
-      | 'firefly'
-      | 'dance'
-      | 'heal',
-    actionUntil: 0,
-    perchLift: 0,
-    bounceTimer: 0,
-    guestBounce: [0, 0],
-    kitBounce: 0,
-    nextWanderAt: 8.5,
-    blinkTimer: 3.2,
-    isRubbingCat: false,
-    lastRubSpark: 0,
-    drag: null as {
-      slot: CatHouseSlot;
-      itemId: string;
-      startClientX: number;
-      startClientY: number;
-      offsetX: number;
-      offsetY: number;
-      curX: number;
-      curY: number;
-      moved: boolean;
-      lastSparkAt: number;
-    } | null,
-    yarn: {
-      active: false,
-      x: 0.5,
-      y: 0.55,
-      z: 0,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      rot: 0,
-    },
-    wand: {
-      active: false,
-      x: 0.5,
-      y: 0.52,
-      lastBatAt: 0,
-    },
-    bubbles: [] as FloatingBubble[],
-    toyMouse: {
-      active: false,
-      x: 0.2,
-      y: 0.80,
-      vx: 0.24,
-      until: 0,
-    },
-    goldenFirefly: {
-      active: false,
-      x: 0.2,
-      y: 0.45,
-      vx: 0.055,
-      phase: 0,
-      nextSpawnAt: 14,
-    },
-    effects: [] as FloatingEffect[],
-    motes: [] as AmbientMote[],
-    hitboxes: [] as CatHitbox[],
-    propHitboxes: [] as PropHitbox[],
-  });
-
-  // Preload all authentic home-page colored-pencil Warrior Cat portraits, colored-pencil baby kitten, AND Den furniture
-  useEffect(() => {
-    if (!rawKittenImage) {
-      loadImage(BABY_KITTEN_IMG)
-        .then((img) => {
-          rawKittenImage = img;
-        })
-        .catch(() => {});
+    if (isClassicOwnerLook(ownerProfile)) {
+      customOwnerUrlRef.current = null;
+      return;
     }
-
-    Object.entries(CAT_PORTRAIT_IMAGES).forEach(([catId, url]) => {
-      if (!rawPortraitImages[catId]) {
-        loadImage(url)
-          .then((img) => {
-            rawPortraitImages[catId] = img;
-          })
-          .catch(() => {});
-      }
-    });
-
-    Object.entries(DEN_ITEM_IMAGES).forEach(([itemId, url]) => {
-      if (!rawItemImages[itemId]) {
-        loadImage(url)
-          .then((img) => {
-            rawItemImages[itemId] = img;
-          })
-          .catch(() => {});
-      }
-    });
-  }, []);
-
-  useEffect(() => {
-    if (roomBgRef.current.src === themeImage && roomBgRef.current.img) return;
     let alive = true;
-    roomBgRef.current.src = themeImage;
-    loadImage(themeImage)
-      .then((img) => {
-        if (alive && roomBgRef.current.src === themeImage) {
-          roomBgRef.current.img = img;
+    composeOwnerAvatar(ownerProfile)
+      .then((res) => {
+        if (alive) {
+          customOwnerUrlRef.current = res.fullUrl;
+          getRawImage(res.fullUrl);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (alive) customOwnerUrlRef.current = null;
+      });
     return () => {
       alive = false;
     };
-  }, [themeImage]);
+  }, [ownerSpecKey, ownerProfile]);
 
-  // When switching between Den and Town Outing Scenes, smoothly place the cat at the scene focal spot!
+  // Persistent interactive simulation state
+  const simRef = useRef({
+    catX: 0.56,
+    catY: 0.78,
+    catTargetX: 0.56,
+    catTargetY: 0.78,
+    catFacing: 1,
+    catBounce: 0,
+    catAction: 'idle' as 'idle' | 'eat' | 'play' | 'brush' | 'nap' | 'dance' | 'heal' | 'dive',
+    catActionUntil: 0,
+    foodColor: '#f59e0b',
+    diveProgress: 0,
+    diveSpec: FINA_DIVES.dive_201c,
+    diveCycleIdx: 0,
+    diveScorecard: null as null | {
+      spec: FinaDiveSpec;
+      judges: [number, number, number];
+      total: number;
+      until: number;
+    },
+    pdstSplitCard: null as null | {
+      label: string;
+      split: string;
+      stroke: string;
+      until: number;
+    },
+    swimLapUntil: 0,
+    ownerX: 0.34,
+    ownerY: 0.79,
+    ownerTargetX: 0.34,
+    ownerTargetY: 0.79,
+    ownerPlayUntil: 0,
+    ownerBounce: 0,
+    parallaxX: 0,
+    parallaxY: 0,
+    targetParallaxX: 0,
+    targetParallaxY: 0,
+    wandX: 0.5,
+    wandY: 0.45,
+    wandTipX: 0.5,
+    wandTipY: 0.52,
+    wandActive: false,
+    lastWandRewardAt: 0,
+    dragSlot: null as CatHouseSlot | null,
+    dragX: 0,
+    dragY: 0,
+    yarn: { active: false, x: 0.52, y: 0.82, vx: 0.14, vy: -0.1, rot: 0, until: 0 },
+    mouse: { active: false, x: 0.2, y: 0.82, vx: 0.22, dir: 1, until: 0 },
+    bubbles: [] as FloatingBubble[],
+    particles: [] as Particle[],
+    ripples: [] as TapRipple[],
+    fireflies: Array.from({ length: 6 }, (_, i) => ({
+      x: 0.16 + i * 0.14,
+      y: 0.28 + (i % 3) * 0.14,
+      phase: i * 1.15,
+      speed: 0.6 + (i % 3) * 0.25,
+      r: 5 + (i % 2) * 2,
+    })) as Firefly[],
+    nextBubbleId: 1,
+  });
+
+  // Reset positions cleanly whenever activeScene changes
   useEffect(() => {
     const sim = simRef.current;
+    if (activeScene === 'den') {
+      sim.catX = 0.56;
+      sim.catY = 0.79;
+      sim.catTargetX = 0.56;
+      sim.catTargetY = 0.79;
+      sim.ownerX = 0.35;
+      sim.ownerY = 0.80;
+      sim.ownerTargetX = 0.35;
+      sim.ownerTargetY = 0.80;
+    } else {
+      const spot = sceneCatSpot || { x: 0.68, y: 0.79 };
+      sim.catX = spot.x;
+      sim.catY = spot.y;
+      sim.catTargetX = spot.x;
+      sim.catTargetY = spot.y;
+      sim.ownerX = Math.max(0.24, spot.x - 0.24);
+      sim.ownerY = Math.min(0.84, spot.y + 0.02);
+      sim.ownerTargetX = sim.ownerX;
+      sim.ownerTargetY = sim.ownerY;
+    }
+    sim.bubbles = [];
+    sim.mouse.active = false;
     sim.yarn.active = false;
-    sim.toyMouse.active = false;
-    sim.actionMode = 'idle';
-    if (activeScene !== 'den' && sceneCatSpot) {
-      sim.catX = sceneCatSpot.x;
-      sim.catY = sceneCatSpot.y;
-      sim.targetX = sceneCatSpot.x;
-      sim.targetY = sceneCatSpot.y;
-      sim.facing = 1;
-    } else if (activeScene === 'den') {
-      sim.targetX = 0.42;
-      sim.targetY = 0.80;
+    sim.catAction = 'idle';
+    sim.catActionUntil = 0;
+    sim.diveScorecard = null;
+    sim.pdstSplitCard = null;
+    sim.swimLapUntil = 0;
+
+    // Seed gentle bubbles for Bubble Spa only (keep PDST racing pool crisp & realistic!)
+    if (activeScene === 'spa') {
+      for (let i = 0; i < 6; i++) {
+        sim.bubbles.push({
+          id: sim.nextBubbleId++,
+          x: 0.2 + Math.random() * 0.65,
+          y: 0.3 + Math.random() * 0.5,
+          vx: (Math.random() - 0.5) * 0.02,
+          vy: -0.045 - Math.random() * 0.035,
+          r: 14 + Math.random() * 14,
+          hue: 185 + Math.random() * 110,
+          wobble: Math.random() * Math.PI * 2,
+        });
+      }
     }
   }, [activeScene, sceneCatSpot]);
 
-  const lastActionIdRef = useRef<number>(0);
+  // Respond to Care & Outing action triggers!
   useEffect(() => {
-    if (!actionTrigger || actionTrigger.id === lastActionIdRef.current) return;
-    lastActionIdRef.current = actionTrigger.id;
+    if (!actionTrigger) return;
     const sim = simRef.current;
-    const nowSec = performance.now() / 1000;
-    const isInDen = propsRef.current.activeScene === 'den';
-    const spot = propsRef.current.sceneCatSpot;
-    const positions = propsRef.current.decorPositions;
-    const bedPos = positions.bed || DEFAULT_DECOR_POSITIONS.bed;
-    const toyPos = positions.toy || DEFAULT_DECOR_POSITIONS.toy;
+    const now = performance.now() / 1000;
+    const isDiveScene = propsRef.current.activeScene === 'dive';
+    const isSwimScene = propsRef.current.activeScene === 'swim';
+
+    sim.ownerPlayUntil = now + 4.2;
+    sim.catBounce = 1.0;
+
+    // Official Alpha Diving FINA Dive Trigger (201C, 104C, 103C, 401B)
+    if (isDiveScene) {
+      const spec =
+        (actionTrigger.actionId && FINA_DIVES[actionTrigger.actionId]) ||
+        FINA_DIVES[FINA_DIVE_ORDER[sim.diveCycleIdx % FINA_DIVE_ORDER.length]];
+      sim.diveCycleIdx += 1;
+      sim.diveSpec = spec;
+      sim.catAction = 'dive';
+      sim.diveProgress = 0;
+      sim.catActionUntil = now + 2.4;
+      sim.diveScorecard = null;
+      return;
+    }
+
+    // Official PDST Swim Team Competitive Lap Set Trigger
+    if (isSwimScene && actionTrigger.actionId && PDST_SWIM_SETS[actionTrigger.actionId]) {
+      const setInfo = PDST_SWIM_SETS[actionTrigger.actionId];
+      sim.catAction = 'play';
+      sim.catActionUntil = now + 4.5;
+      sim.swimLapUntil = now + 4.2;
+      sim.pdstSplitCard = {
+        ...setInfo,
+        until: now + 6.0,
+      };
+      return;
+    }
 
     if (actionTrigger.type === 'eat') {
-      sim.actionMode = 'eat';
-      sim.actionUntil = nowSec + 5.8;
-      if (isInDen) {
-        sim.targetX = Math.max(0.16, Math.min(0.84, toyPos.x - 0.11));
-        sim.targetY = Math.max(0.66, Math.min(0.88, toyPos.y));
-      } else if (spot) {
-        sim.targetX = spot.x;
-        sim.targetY = spot.y;
-      }
-      sim.facing = 1;
-      sim.yarn.active = false;
-    } else if (actionTrigger.type === 'play') {
-      sim.actionMode = 'play';
-      sim.actionUntil = nowSec + 6.4;
-      sim.yarn = {
-        active: true,
-        x: sim.catX < 0.5 ? 0.72 : 0.28,
-        y: 0.78,
-        z: 140,
-        vx: (sim.catX < 0.5 ? -0.14 : 0.14) + (Math.random() - 0.5) * 0.08,
-        vy: (Math.random() - 0.5) * 0.04,
-        vz: 110,
-        rot: 0,
-      };
-      sim.targetX = sim.yarn.x;
-      sim.targetY = sim.yarn.y;
-    } else if (actionTrigger.type === 'brush') {
-      sim.actionMode = 'brush';
-      sim.actionUntil = nowSec + 4.8;
-      sim.targetX = sim.catX;
-      sim.targetY = sim.catY;
-      sim.bounceTimer = 0.75;
-      sim.yarn.active = false;
-    } else if (actionTrigger.type === 'nap') {
-      sim.actionMode = 'nap';
-      sim.actionUntil = nowSec + 9.0;
-      if (isInDen) {
-        sim.targetX = Math.max(0.14, Math.min(0.86, bedPos.x));
-        sim.targetY = Math.max(0.64, Math.min(0.88, bedPos.y));
-      } else if (spot) {
-        sim.targetX = spot.x;
-        sim.targetY = spot.y;
-      }
-      sim.yarn.active = false;
-    } else if (actionTrigger.type === 'bubbles') {
-      sim.actionMode = 'play';
-      sim.actionUntil = nowSec + 7.5;
-      sim.yarn.active = false;
-      const newBubbles: FloatingBubble[] = [];
+      sim.catAction = 'eat';
+      sim.catActionUntil = now + 4.5;
+      sim.foodColor = actionTrigger.color || '#f59e0b';
       for (let i = 0; i < 12; i++) {
-        newBubbles.push({
-          x: 0.16 + Math.random() * 0.68,
-          y: 0.72 + Math.random() * 0.16,
-          vx: (Math.random() - 0.5) * 0.04,
-          vy: -(0.045 + Math.random() * 0.045),
-          r: 18 + Math.random() * 14,
-          phase: Math.random() * Math.PI * 2,
-          hue: Math.floor(Math.random() * 360),
+        sim.particles.push({
+          x: sim.catX,
+          y: sim.catY - 0.06,
+          vx: (Math.random() - 0.5) * 0.18,
+          vy: -0.14 - Math.random() * 0.14,
+          size: 12 + Math.random() * 8,
+          color: i % 2 === 0 ? '#f472b6' : '#fbbf24',
+          alpha: 1,
+          life: 0,
+          maxLife: 1.2 + Math.random() * 0.6,
+          kind: i % 2 === 0 ? 'heart' : 'crumb',
+          rot: Math.random() * 6,
+          vrot: (Math.random() - 0.5) * 5,
         });
       }
-      sim.bubbles = [...sim.bubbles.slice(-6), ...newBubbles];
+    } else if (actionTrigger.type === 'brush') {
+      sim.catAction = 'brush';
+      sim.catActionUntil = now + 4.5;
+      for (let i = 0; i < 16; i++) {
+        sim.particles.push({
+          x: sim.catX + (Math.random() - 0.5) * 0.12,
+          y: sim.catY - 0.08 + (Math.random() - 0.5) * 0.1,
+          vx: (Math.random() - 0.5) * 0.08,
+          vy: -0.09 - Math.random() * 0.08,
+          size: 10 + Math.random() * 8,
+          color: i % 2 === 0 ? '#fde047' : '#f9a8d4',
+          alpha: 1,
+          life: 0,
+          maxLife: 1.4,
+          kind: 'sparkle',
+          rot: 0,
+          vrot: 3,
+        });
+      }
+    } else if (actionTrigger.type === 'nap') {
+      sim.catAction = 'nap';
+      sim.catActionUntil = now + 6.0;
+    } else if (actionTrigger.type === 'bubbles') {
+      if (isDiveScene) {
+        sim.catAction = 'dive';
+        sim.diveProgress = 0;
+        sim.catActionUntil = now + 2.2;
+      } else {
+        sim.catAction = 'play';
+        sim.catActionUntil = now + 4.5;
+      }
+      for (let i = 0; i < 14; i++) {
+        sim.bubbles.push({
+          id: sim.nextBubbleId++,
+          x: 0.15 + Math.random() * 0.72,
+          y: 0.78 + Math.random() * 0.16,
+          vx: (Math.random() - 0.5) * 0.03,
+          vy: -0.06 - Math.random() * 0.05,
+          r: 14 + Math.random() * 16,
+          hue: Math.random() * 360,
+          wobble: Math.random() * Math.PI * 2,
+        });
+      }
     } else if (actionTrigger.type === 'mouse') {
-      sim.actionMode = 'play';
-      sim.actionUntil = nowSec + 8.5;
-      sim.yarn.active = false;
-      const startLeft = sim.catX > 0.5;
-      sim.toyMouse = {
+      sim.catAction = 'play';
+      sim.catActionUntil = now + 7.5;
+      sim.mouse = {
         active: true,
-        x: startLeft ? 0.16 : 0.84,
-        y: 0.78 + (Math.random() - 0.5) * 0.08,
-        vx: startLeft ? 0.25 : -0.25,
-        until: nowSec + 8.5,
+        x: sim.catX > 0.5 ? 0.18 : 0.82,
+        y: 0.82,
+        vx: sim.catX > 0.5 ? 0.24 : -0.24,
+        dir: sim.catX > 0.5 ? 1 : -1,
+        until: now + 9.0,
       };
-    } else if (actionTrigger.type === 'dance') {
-      sim.actionMode = 'dance';
-      sim.actionUntil = nowSec + 6.5;
-      sim.yarn.active = false;
-      sim.bounceTimer = 0.8;
-      sim.guestBounce = [0.8, 0.8];
-      sim.kitBounce = 0.8;
-    } else if (actionTrigger.type === 'heal') {
-      sim.actionMode = 'heal';
-      sim.actionUntil = nowSec + 4.2;
-      sim.bounceTimer = 0.85;
-      sim.yarn.active = false;
+    } else if (actionTrigger.type === 'play') {
+      if (isDiveScene) {
+        sim.catAction = 'dive';
+        sim.diveProgress = 0;
+        sim.catActionUntil = now + 2.2;
+      } else {
+        sim.catAction = 'play';
+        sim.catActionUntil = now + 5.5;
+        sim.yarn = {
+          active: true,
+          x: sim.catX + 0.06,
+          y: sim.catY - 0.02,
+          vx: (Math.random() > 0.5 ? 1 : -1) * 0.26,
+          vy: -0.22,
+          rot: 0,
+          until: now + 6.5,
+        };
+      }
+    } else if (actionTrigger.type === 'dance' || actionTrigger.type === 'heal') {
+      if (isDiveScene && actionTrigger.type === 'dance') {
+        sim.catAction = 'dive';
+        sim.diveProgress = 0;
+        sim.catActionUntil = now + 2.2;
+      } else {
+        sim.catAction = actionTrigger.type;
+        sim.catActionUntil = now + 4.5;
+      }
+      for (let i = 0; i < 18; i++) {
+        sim.particles.push({
+          x: sim.catX + (Math.random() - 0.5) * 0.18,
+          y: sim.catY - 0.08,
+          vx: (Math.random() - 0.5) * 0.22,
+          vy: -0.18 - Math.random() * 0.16,
+          size: 12 + Math.random() * 8,
+          color: actionTrigger.type === 'heal' ? '#4ade80' : i % 2 === 0 ? '#f472b6' : '#fde047',
+          alpha: 1,
+          life: 0,
+          maxLife: 1.5,
+          kind: i % 2 === 0 ? 'heart' : 'sparkle',
+          rot: 0,
+          vrot: 4,
+        });
+      }
     }
   }, [actionTrigger]);
 
+  // Main 60fps Pixar 2.5D Stage loop + Pointer interactions
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    onCanvasReady?.(canvas);
+
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    if (simRef.current.motes.length === 0) {
-      for (let i = 0; i < 20; i++) {
-        simRef.current.motes.push({
-          x: Math.random(),
-          y: Math.random(),
-          vx: (Math.random() - 0.35) * 0.015,
-          vy: 0.008 + Math.random() * 0.015,
-          size: 2.5 + Math.random() * 4.5,
-          phase: Math.random() * Math.PI * 2,
-        });
-      }
-    }
-
     let rafId = 0;
-    let lastTime = performance.now();
+    let lastTs = performance.now();
+
+    const resize = () => {
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = parent.getBoundingClientRect();
+      const w = Math.max(320, Math.round(rect.width));
+      const h = Math.max(240, Math.round(rect.height));
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+    };
+    resize();
+    const ro = new ResizeObserver(resize);
+    if (canvas.parentElement) ro.observe(canvas.parentElement);
 
     const spawnBurst = (
-      x: number,
-      y: number,
-      kind: FloatingEffect['kind'],
-      count: number,
-      color: string
+      nx: number,
+      ny: number,
+      kind: Particle['kind'],
+      color: string,
+      count = 10
     ) => {
       const sim = simRef.current;
       for (let i = 0; i < count; i++) {
-        if (kind === 'ripple') {
-          sim.effects.push({
-            x,
-            y,
-            vx: 0,
-            vy: 0,
-            kind: 'ripple',
-            color,
-            size: 10,
-            life: 0,
-            maxLife: 0.55,
-            rot: 0,
-          });
-          return;
-        }
-        const ang = -Math.PI / 2 + (Math.random() - 0.5) * 1.4;
-        const speed = 42 + Math.random() * 68;
-        sim.effects.push({
-          x: x + (Math.random() - 0.5) * 34,
-          y: y + (Math.random() - 0.5) * 18,
-          vx: Math.cos(ang) * speed,
-          vy: Math.sin(ang) * speed - 20,
-          kind,
+        const ang = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+        const spd = 0.08 + Math.random() * 0.16;
+        sim.particles.push({
+          x: nx,
+          y: ny,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 0.12,
+          size: kind === 'drop' ? 6 + Math.random() * 6 : 11 + Math.random() * 7,
           color,
-          size: kind === 'zzz' ? 16 + Math.random() * 6 : 8 + Math.random() * 6,
+          alpha: 1,
           life: 0,
-          maxLife: 1.2 + Math.random() * 0.5,
-          rot: (Math.random() - 0.5) * 0.4,
+          maxLife: 0.9 + Math.random() * 0.55,
+          kind,
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 5,
         });
       }
     };
 
-    const resize = () => {
+    const getNormPointer = (e: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const nextW = Math.max(320, Math.round(rect.width * dpr));
-      const nextH = Math.max(240, Math.round(rect.height * dpr));
-      if (canvas.width !== nextW || canvas.height !== nextH) {
-        canvas.width = nextW;
-        canvas.height = nextH;
-      }
-    };
-
-    const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
-    resize();
-
-    const hitTestProp = (px: number, py: number): PropHitbox | null => {
-      const list = simRef.current.propHitboxes;
-      // Search top-most drawn prop first (excluding rug until last so props on top of rug grab first!)
-      for (let i = list.length - 1; i >= 0; i--) {
-        const hb = list[i];
-        if (hb.slot === 'rug') continue;
-        if (Math.abs(px - hb.cx) <= hb.rx && Math.abs(py - hb.cy) <= hb.ry) {
-          return hb;
-        }
-      }
-      for (let i = list.length - 1; i >= 0; i--) {
-        const hb = list[i];
-        if (hb.slot !== 'rug') continue;
-        const dx = (px - hb.cx) / hb.rx;
-        const dy = (py - hb.cy) / hb.ry;
-        if (dx * dx + dy * dy <= 1.08) return hb;
-      }
-      return null;
+      return {
+        nx: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+        ny: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)),
+        w: rect.width,
+        h: rect.height,
+      };
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      const px = e.clientX - rect.left;
-      const py = e.clientY - rect.top;
-      const rx = px / rect.width;
-      const ry = py / rect.height;
+      const p = propsRef.current;
       const sim = simRef.current;
-      const isArrange = propsRef.current.arrangeMode;
-      const isWand = propsRef.current.featherWandMode;
-      const nowSec = performance.now() / 1000;
+      const { nx, ny, w, h } = getNormPointer(e);
+      const now = performance.now() / 1000;
 
-      // 0A) Feather Wand Mode: wave the wand right where pointer touches!
-      if (isWand) {
-        sim.wand.active = true;
-        sim.wand.x = rx;
-        sim.wand.y = ry;
-        sim.actionMode = 'play';
-        sim.actionUntil = nowSec + 3.0;
-        sim.targetX = Math.max(0.14, Math.min(0.86, rx));
-        sim.targetY = Math.max(0.64, Math.min(0.88, Math.max(0.68, ry + 0.10)));
-        spawnBurst(px, py, 'sparkle', 5, '#f472b6');
-        return;
-      }
-
-      // 0B) In Arrange Mode, immediately grab any touched furniture piece!
-      if (isArrange) {
-        const propHit = hitTestProp(px, py);
-        if (propHit) {
-          sim.drag = {
-            slot: propHit.slot,
-            itemId: propHit.itemId,
-            startClientX: e.clientX,
-            startClientY: e.clientY,
-            offsetX: propHit.anchorX - rx,
-            offsetY: propHit.anchorY - ry,
-            curX: propHit.anchorX,
-            curY: propHit.anchorY,
-            moved: true,
-            lastSparkAt: performance.now(),
-          };
-          spawnBurst(px, py, 'sparkle', 5, '#facc15');
+      // 1. Arrange Mode: pick up Den furniture to drag smoothly
+      if (p.activeScene === 'den' && p.arrangeMode) {
+        const slots: CatHouseSlot[] = ['toy', 'bed', 'plant', 'tower', 'lights', 'rug'];
+        for (const slot of slots) {
+          if (!p.placedDecor[slot]) continue;
+          const pos = p.decorPositions[slot] || DEFAULT_DECOR_POSITIONS[slot];
+          if (Math.hypot(nx - pos.x, ny - pos.y) < 0.095) {
+            sim.dragSlot = slot;
+            sim.dragX = nx;
+            sim.dragY = ny;
+            canvas.setPointerCapture(e.pointerId);
+            return;
+          }
         }
         return;
       }
 
-      // 0C) Tap floating Star Bubbles to pop them!
+      // 2. Feather Wand Mode
+      if (p.activeScene === 'den' && p.featherWandMode) {
+        sim.wandActive = true;
+        sim.wandX = nx;
+        sim.wandY = ny;
+        return;
+      }
+
+      // 3. Pop floating Rainbow Bubbles!
       for (let i = sim.bubbles.length - 1; i >= 0; i--) {
         const b = sim.bubbles[i];
-        const bx = b.x * rect.width;
-        const by = b.y * rect.height;
-        if (Math.hypot(px - bx, py - by) <= b.r + 14) {
+        const dx = (nx - b.x) * w;
+        const dy = (ny - b.y) * h;
+        if (Math.hypot(dx, dy) <= b.r + 18) {
           sim.bubbles.splice(i, 1);
-          spawnBurst(bx, by, 'sparkle', 7, '#7dd3fc');
-          spawnBurst(bx, by, 'heart', 3, '#f472b6');
-          sim.bounceTimer = 0.45;
-          propsRef.current.onCatchReward?.('bubble');
+          spawnBurst(b.x, b.y, 'sparkle', `hsl(${b.hue}, 88%, 72%)`, 10);
+          sim.ripples.push({ x: b.x, y: b.y, r: 8, maxR: 46, alpha: 0.9, color: '#ffffff' });
+          p.onCatchReward?.('bubble');
           return;
         }
       }
 
-      // 0D) Tap the scurrying Wind-Up Toy Mouse to catch it!
-      if (sim.toyMouse.active) {
-        const mx = sim.toyMouse.x * rect.width;
-        const my = sim.toyMouse.y * rect.height;
-        if (Math.hypot(px - mx, py - my) <= 44) {
-          sim.toyMouse.active = false;
-          sim.bounceTimer = 0.7;
-          spawnBurst(mx, my - 10, 'sparkle', 10, '#facc15');
-          spawnBurst(mx, my - 14, 'heart', 5, '#f43f5e');
-          propsRef.current.onCatchReward?.('mouse');
-          return;
-        }
-      }
-
-      // 0E) Tap the glowing ambient Golden Firefly for bonus coins! (Den & Blossom Park only)
-      const canHaveFirefly =
-        propsRef.current.activeScene === 'den' || propsRef.current.activeScene === 'park';
-      if (canHaveFirefly && sim.goldenFirefly.active) {
-        const fx = sim.goldenFirefly.x * rect.width;
-        const fy = (sim.goldenFirefly.y + Math.sin(nowSec * 3.2 + sim.goldenFirefly.phase) * 0.04) * rect.height;
-        if (Math.hypot(px - fx, py - fy) <= 42) {
-          sim.goldenFirefly.active = false;
-          sim.goldenFirefly.nextSpawnAt = nowSec + 18 + Math.random() * 10;
-          spawnBurst(fx, fy, 'sparkle', 12, '#fde047');
-          propsRef.current.onCatchReward?.('firefly');
-          return;
-        }
-      }
-
-      // 0F) Tap active surprise Gift Parcel or Luna Moth in the Den!
-      if (propsRef.current.activeScene === 'den' && propsRef.current.activeEventKind === 'gift') {
-        const gx = rect.width * 0.52;
-        const gy = rect.height * 0.85;
-        if (Math.hypot(px - gx, py - gy) <= 46) {
-          propsRef.current.onTapActiveEvent?.();
-          return;
-        }
-      } else if (
-        propsRef.current.activeScene === 'den' &&
-        propsRef.current.activeEventKind === 'butterfly'
-      ) {
-        const bx = rect.width * (0.5 + Math.sin(nowSec * 1.4) * 0.16);
-        const by = rect.height * (0.45 + Math.cos(nowSec * 2.1) * 0.08);
-        if (Math.hypot(px - bx, py - by) <= 48) {
-          propsRef.current.onTapActiveEvent?.();
-          return;
-        }
-      }
-
-      // 1) Normal Mode: Check tight cat torso hitboxes (petting & rubbing!)
-      for (let i = sim.hitboxes.length - 1; i >= 0; i--) {
-        const hb = sim.hitboxes[i];
-        if (Math.hypot(px - hb.x, py - hb.y) <= hb.radius) {
-          if (hb.isMain) {
-            sim.bounceTimer = 0.65;
-            sim.isRubbingCat = true;
-            if (sim.actionMode === 'nap') sim.actionMode = 'idle';
-          } else if (hb.guestIdx >= 0) {
-            sim.guestBounce[hb.guestIdx] = 0.65;
-          } else {
-            sim.kitBounce = 0.65;
-          }
-          spawnBurst(hb.x, hb.y - hb.radius * 0.65, 'heart', 6, '#f43f5e');
-          spawnBurst(hb.x, hb.y - hb.radius * 0.5, 'sparkle', 4, '#fbbf24');
-          propsRef.current.onPetCat(hb.cat);
-          return;
-        }
-      }
-
-      // 2) Check ANY placed furniture piece: drag > 10px moves it anywhere; quick tap interacts!
-      const propHit = hitTestProp(px, py);
-      if (propHit) {
-        sim.drag = {
-          slot: propHit.slot,
-          itemId: propHit.itemId,
-          startClientX: e.clientX,
-          startClientY: e.clientY,
-          offsetX: propHit.anchorX - rx,
-          offsetY: propHit.anchorY - ry,
-          curX: propHit.anchorX,
-          curY: propHit.anchorY,
-          moved: false,
-          lastSparkAt: performance.now(),
-        };
+      // 4. Catch Wind-Up Mouse!
+      if (sim.mouse.active && Math.hypot(nx - sim.mouse.x, ny - sim.mouse.y) < 0.08) {
+        sim.mouse.active = false;
+        sim.catTargetX = sim.mouse.x;
+        sim.catTargetY = sim.mouse.y;
+        sim.catBounce = 1.0;
+        spawnBurst(sim.mouse.x, sim.mouse.y, 'sparkle', '#fde047', 14);
+        p.onCatchReward?.('mouse');
         return;
       }
 
-      // 3) Tap ANYWHERE on the room floor to call your cat smoothly
-      const clampedX = Math.max(0.14, Math.min(0.86, rx));
-      const clampedY = Math.max(0.64, Math.min(0.88, ry));
-      sim.actionMode = 'idle';
-      sim.yarn.active = false;
-      sim.targetX = clampedX;
-      sim.targetY = clampedY;
-      sim.nextWanderAt = nowSec + 10;
-      spawnBurst(clampedX * rect.width, clampedY * rect.height, 'ripple', 1, '#fef08a');
-      spawnBurst(clampedX * rect.width, clampedY * rect.height, 'sparkle', 4, '#fbbf24');
+      // 5. Catch Glowing StarClan Firefly (Den / Park)!
+      if (p.activeScene === 'den' || p.activeScene === 'park') {
+        for (const ff of sim.fireflies) {
+          if (Math.hypot(nx - ff.x, ny - ff.y) < 0.055) {
+            spawnBurst(ff.x, ff.y, 'sparkle', '#fef08a', 12);
+            ff.x = 0.15 + Math.random() * 0.7;
+            ff.y = 0.22 + Math.random() * 0.35;
+            p.onCatchReward?.('firefly');
+            return;
+          }
+        }
+      }
+
+      // 6. Tap Racing Lane in PDST Swim -> Launch Quick Streamline Sprint!
+      if (p.activeScene === 'swim' && ny > 0.52 && nx > 0.45) {
+        sim.catTargetX = Math.max(0.55, Math.min(0.88, nx));
+        sim.catTargetY = Math.max(0.62, Math.min(0.86, ny));
+        sim.swimLapUntil = now + 2.4;
+        spawnBurst(nx, ny, 'drop', '#bae6fd', 12);
+        sim.ripples.push({ x: nx, y: ny, r: 10, maxR: 65, alpha: 0.85, color: '#e0f2fe' });
+        return;
+      }
+
+      // 7. Tap Active Cat -> Cuddle / Pet / Heal Event!
+      if (Math.hypot(nx - sim.catX, ny - (sim.catY - 0.09)) < 0.11) {
+        sim.catBounce = 1.0;
+        sim.ownerPlayUntil = now + 3.2;
+        spawnBurst(sim.catX, sim.catY - 0.14, 'heart', '#f472b6', 10);
+        if (p.activeEventKind && p.activeEventKind !== 'gift' && p.activeEventKind !== 'butterfly') {
+          p.onTapActiveEvent?.();
+        } else {
+          p.onPetCat(p.activeCat);
+        }
+        return;
+      }
+
+      // 8. Tap Active Event (Gift box or Butterfly)
+      if (
+        p.activeEventKind &&
+        Math.hypot(nx - (sim.catX + 0.14), ny - (sim.catY - 0.12)) < 0.085
+      ) {
+        spawnBurst(sim.catX + 0.14, sim.catY - 0.12, 'sparkle', '#fde047', 12);
+        p.onTapActiveEvent?.();
+        return;
+      }
+
+      // 9. Tap Jessica (either foreground sprite OR in-scene Pixar Jessica for swim/dive/walk!)
+      const jessicaInBg =
+        p.activeScene === 'swim' || p.activeScene === 'dive' || p.activeScene === 'walk';
+      const jHitX =
+        p.activeScene === 'swim'
+          ? 0.35
+          : p.activeScene === 'dive'
+            ? 0.5
+            : p.activeScene === 'walk'
+              ? 0.36
+              : sim.ownerX;
+      const jHitY =
+        p.activeScene === 'swim'
+          ? 0.55
+          : p.activeScene === 'dive'
+            ? 0.48
+            : p.activeScene === 'walk'
+              ? 0.52
+              : sim.ownerY - 0.16;
+
+      if (Math.hypot(nx - jHitX, ny - jHitY) < (jessicaInBg ? 0.14 : 0.11)) {
+        sim.ownerBounce = 1.0;
+        sim.ownerPlayUntil = now + 3.5;
+        spawnBurst(jHitX, jHitY - 0.06, 'heart', '#f472b6', 10);
+        p.onTapOwner?.();
+        return;
+      }
+
+      // 10. Tap Guest Cats (in Den)
+      if (p.activeScene === 'den') {
+        const guestSpots = [
+          { x: 0.18, y: 0.8 },
+          { x: 0.82, y: 0.8 },
+        ];
+        for (let i = 0; i < Math.min(2, p.guestCats.length); i++) {
+          const gs = guestSpots[i];
+          if (Math.hypot(nx - gs.x, ny - (gs.y - 0.08)) < 0.09) {
+            spawnBurst(gs.x, gs.y - 0.12, 'heart', '#fb7185', 8);
+            p.onPetCat(p.guestCats[i]);
+            return;
+          }
+        }
+
+        // 11. Tap Placed Den Furniture -> Cat hops right over to play with it!
+        const interactSlots: CatHouseSlot[] = ['toy', 'bed', 'plant', 'tower', 'lights', 'rug'];
+        for (const slot of interactSlots) {
+          const itemId = p.placedDecor[slot];
+          if (!itemId) continue;
+          const pos = p.decorPositions[slot] || DEFAULT_DECOR_POSITIONS[slot];
+          if (Math.hypot(nx - pos.x, ny - pos.y) < 0.09) {
+            sim.catTargetX = Math.max(0.18, Math.min(0.84, pos.x));
+            sim.catTargetY = Math.max(0.66, Math.min(0.86, pos.y + 0.04));
+            sim.catBounce = 1.0;
+            spawnBurst(pos.x, pos.y - 0.05, 'sparkle', '#fde047', 10);
+            p.onInteractDecor?.(slot, itemId);
+            return;
+          }
+        }
+      }
+
+      // 12. Tap Diving Well in Alpha Diving Scene -> Launch Next Official FINA Dive!
+      if (p.activeScene === 'dive' && ny > 0.42) {
+        const nextKey = FINA_DIVE_ORDER[sim.diveCycleIdx % FINA_DIVE_ORDER.length];
+        sim.diveCycleIdx += 1;
+        sim.diveSpec = FINA_DIVES[nextKey];
+        sim.catAction = 'dive';
+        sim.diveProgress = 0;
+        sim.catActionUntil = now + 2.4;
+        sim.diveScorecard = null;
+        sim.catTargetX = Math.max(0.58, Math.min(0.86, nx));
+        sim.catTargetY = Math.max(0.66, Math.min(0.84, ny));
+        sim.ripples.push({ x: nx, y: ny, r: 8, maxR: 72, alpha: 0.9, color: '#bae6fd' });
+        return;
+      }
+
+      // 13. Tap anywhere on the walkable floor / pool / path -> Walk / Swim right there!
+      const minFloorY =
+        p.activeScene === 'swim'
+          ? 0.58
+          : p.activeScene === 'walk'
+            ? 0.7
+            : 0.64;
+      const clampedX = Math.max(0.14, Math.min(0.86, nx));
+      const clampedY = Math.max(minFloorY, Math.min(0.87, ny));
+      sim.catTargetX = clampedX;
+      sim.catTargetY = clampedY;
+      sim.catBounce = 0.65;
+      if (!jessicaInBg) {
+        const sideOffset = clampedX > 0.5 ? -0.19 : 0.19;
+        sim.ownerTargetX = Math.max(0.16, Math.min(0.84, clampedX + sideOffset));
+        sim.ownerTargetY = Math.max(0.68, Math.min(0.86, clampedY + 0.01));
+      }
+      sim.ripples.push({
+        x: clampedX,
+        y: clampedY,
+        r: 6,
+        maxR: 48,
+        alpha: 0.85,
+        color: p.activeScene === 'swim' ? '#bae6fd' : '#fde68a',
+      });
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      const p = propsRef.current;
       const sim = simRef.current;
-      const rect = canvas.getBoundingClientRect();
-      const px = e.clientX - rect.left;
-      const py = e.clientY - rect.top;
+      const { nx, ny } = getNormPointer(e);
 
-      if (propsRef.current.featherWandMode) {
-        const rx = Math.max(0.06, Math.min(0.94, px / rect.width));
-        const ry = Math.max(0.18, Math.min(0.86, py / rect.height));
-        sim.wand.active = true;
-        sim.wand.x = rx;
-        sim.wand.y = ry;
-        const nowSec = performance.now() / 1000;
-        sim.actionMode = 'play';
-        sim.actionUntil = nowSec + 2.5;
-        sim.targetX = Math.max(0.14, Math.min(0.86, rx));
-        sim.targetY = Math.max(0.64, Math.min(0.88, Math.max(0.68, ry + 0.12)));
+      // Subtle cinematic 2.5D parallax tilt following pointer
+      sim.targetParallaxX = (0.5 - nx) * 18;
+      sim.targetParallaxY = (0.5 - ny) * 10;
 
-        if (Math.hypot(sim.catX - rx, sim.catY - Math.max(0.66, ry + 0.10)) < 0.10 && nowSec - sim.wand.lastBatAt > 1.3) {
-          sim.wand.lastBatAt = nowSec;
-          sim.bounceTimer = 0.65;
-          spawnBurst(px, py, 'heart', 4, '#f472b6');
-          spawnBurst(px, py, 'sparkle', 6, '#fde047');
-          propsRef.current.onCatchReward?.('wand');
-        }
+      if (sim.dragSlot && p.arrangeMode) {
+        sim.dragX = Math.max(0.1, Math.min(0.9, nx));
+        sim.dragY =
+          sim.dragSlot === 'lights'
+            ? Math.max(0.14, Math.min(0.42, ny))
+            : Math.max(0.54, Math.min(0.88, ny));
         return;
       }
 
-      if (sim.drag) {
-        const dist = Math.hypot(e.clientX - sim.drag.startClientX, e.clientY - sim.drag.startClientY);
-        if (!sim.drag.moved && dist > 10) {
-          sim.drag.moved = true;
-        }
-        if (sim.drag.moved) {
-          const rx = px / rect.width;
-          const ry = py / rect.height;
-          const next = clampDecorPos(sim.drag.slot, rx + sim.drag.offsetX, ry + sim.drag.offsetY);
-          sim.drag.curX = next.x;
-          sim.drag.curY = next.y;
-          const now = performance.now();
-          if (now - sim.drag.lastSparkAt > 120) {
-            sim.drag.lastSparkAt = now;
-            spawnBurst(next.x * rect.width, next.y * rect.height - 16, 'sparkle', 2, '#fde047');
-          }
-        }
-        return;
-      }
+      if (p.activeScene === 'den' && p.featherWandMode) {
+        sim.wandActive = true;
+        sim.wandX = nx;
+        sim.wandY = ny;
+        sim.catTargetX = Math.max(0.16, Math.min(0.84, nx));
+        sim.catTargetY = Math.max(0.66, Math.min(0.86, ny + 0.14));
 
-      if (!sim.isRubbingCat) return;
-      const now = performance.now();
-      if (now - sim.lastRubSpark > 140) {
-        sim.lastRubSpark = now;
-        sim.bounceTimer = Math.max(sim.bounceTimer, 0.35);
-        spawnBurst(px, py - 10, 'heart', 2, '#f43f5e');
-        spawnBurst(px, py, 'sparkle', 2, '#fde047');
+        const now = performance.now() / 1000;
+        if (
+          Math.hypot(sim.wandTipX - sim.catX, sim.wandTipY - (sim.catY - 0.1)) < 0.11 &&
+          now - sim.lastWandRewardAt > 1.35
+        ) {
+          sim.lastWandRewardAt = now;
+          sim.catBounce = 1.0;
+          spawnBurst(sim.wandTipX, sim.wandTipY, 'sparkle', '#f472b6', 10);
+          p.onCatchReward?.('wand');
+        }
       }
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      const p = propsRef.current;
       const sim = simRef.current;
-      sim.isRubbingCat = false;
-
-      if (!sim.drag) return;
-      const drag = sim.drag;
-      sim.drag = null;
-
-      const rect = canvas.getBoundingClientRect();
-      const px = e.clientX - rect.left;
-      const py = e.clientY - rect.top;
-
-      if (drag.moved) {
-        // Save the newly arranged furniture position!
-        propsRef.current.onMoveDecor(drag.slot, {
-          x: Math.round(drag.curX * 1000) / 1000,
-          y: Math.round(drag.curY * 1000) / 1000,
+      if (sim.dragSlot) {
+        p.onMoveDecor?.(sim.dragSlot, {
+          x: Number(sim.dragX.toFixed(3)),
+          y: Number(sim.dragY.toFixed(3)),
         });
-        spawnBurst(drag.curX * rect.width, drag.curY * rect.height - 14, 'sparkle', 8, '#facc15');
-      } else {
-        // Quick tap on ANY furniture piece -> cat runs over and PLAYS with it!
-        const nowSec = performance.now() / 1000;
-        sim.yarn.active = false;
-        if (drag.slot === 'bed') {
-          sim.actionMode = 'nap';
-          sim.actionUntil = nowSec + 8.5;
-          sim.targetX = Math.max(0.14, Math.min(0.86, drag.curX));
-          sim.targetY = Math.max(0.64, Math.min(0.88, drag.curY));
-          spawnBurst(px, py, 'sparkle', 6, '#a78bfa');
-        } else if (drag.slot === 'tower') {
-          sim.actionMode = 'perch';
-          sim.actionUntil = nowSec + 8.0;
-          sim.targetX = Math.max(0.12, Math.min(0.88, drag.curX));
-          sim.targetY = Math.max(0.62, Math.min(0.88, drag.curY + 0.01));
-          spawnBurst(px, py - 40, 'sparkle', 8, '#fde047');
-        } else if (drag.slot === 'plant') {
-          sim.actionMode = 'sniff';
-          sim.actionUntil = nowSec + 6.5;
-          sim.targetX = Math.max(0.14, Math.min(0.86, drag.curX + (drag.curX > 0.5 ? -0.10 : 0.10)));
-          sim.targetY = Math.max(0.64, Math.min(0.88, drag.curY + 0.01));
-          spawnBurst(px, py - 24, 'sparkle', 8, drag.itemId === 'moonpool_fountain' ? '#7dd3fc' : '#4ade80');
-        } else if (drag.slot === 'rug') {
-          sim.actionMode = 'knead';
-          sim.actionUntil = nowSec + 6.5;
-          sim.targetX = Math.max(0.16, Math.min(0.84, drag.curX));
-          sim.targetY = Math.max(0.66, Math.min(0.88, drag.curY));
-          spawnBurst(px, py - 12, 'heart', 6, '#f472b6');
-        } else if (drag.slot === 'lights') {
-          sim.actionMode = 'firefly';
-          sim.actionUntil = nowSec + 6.0;
-          sim.targetX = Math.max(0.16, Math.min(0.84, drag.curX));
-          sim.targetY = 0.72;
-          spawnBurst(px, py + 12, 'sparkle', 10, '#fef08a');
-        } else if (drag.slot === 'toy') {
-          if (drag.itemId === 'milk_fish_bowl') {
-            sim.actionMode = 'eat';
-            sim.actionUntil = nowSec + 5.5;
-            sim.targetX = Math.max(0.16, Math.min(0.84, drag.curX - 0.11));
-            sim.targetY = Math.max(0.66, Math.min(0.88, drag.curY));
-            sim.facing = 1;
-          } else {
-            sim.actionMode = 'play';
-            sim.actionUntil = nowSec + 6.0;
-            sim.yarn = {
-              active: true,
-              x: Math.max(0.2, Math.min(0.8, drag.curX)),
-              y: Math.max(0.68, Math.min(0.84, drag.curY)),
-              z: 120,
-              vx: drag.curX > 0.5 ? -0.18 : 0.18,
-              vy: 0.02,
-              vz: 110,
-              rot: 0,
-            };
-          }
-          spawnBurst(px, py, 'sparkle', 6, '#f472b6');
+        sim.dragSlot = null;
+        try {
+          canvas.releasePointerCapture(e.pointerId);
+        } catch {
+          // Ignore if not captured
         }
-        propsRef.current.onInteractDecor?.(drag.slot, drag.itemId);
       }
     };
 
     canvas.addEventListener('pointerdown', onPointerDown);
-    canvas.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
 
-    const frame = (now: number) => {
-      rafId = window.requestAnimationFrame(frame);
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
-      lastTime = now;
-      const t = now / 1000;
+    const drawFrame = (ts: number) => {
+      rafId = requestAnimationFrame(drawFrame);
+      const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+      lastTs = ts;
+      const t = ts / 1000;
 
+      const p = propsRef.current;
+      const sim = simRef.current;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = canvas.width / dpr;
       const h = canvas.height / dpr;
 
       ctx.save();
       ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
 
-      const {
-        themeId: curThemeId,
-        activeScene: curScene,
-        isBabyKitten: curIsBaby,
-        placedDecor: curDecor,
-        decorPositions: curPositions,
-        arrangeMode: curArrangeMode,
-        featherWandMode: curWandMode,
-        catGrowthScale: curGrowthScale,
-        activeEventKind: curEventKind,
-        activeCat: curCat,
-        equipped: curEquipped,
-        activeKit: curKit,
-        guestCats: curGuests,
-      } = propsRef.current;
-      const isInDen = curScene === 'den';
-      const sim = simRef.current;
+      // Smooth 2.5D parallax easing
+      sim.parallaxX += (sim.targetParallaxX - sim.parallaxX) * Math.min(1, dt * 4.5);
+      sim.parallaxY += (sim.targetParallaxY - sim.parallaxY) * Math.min(1, dt * 4.5);
 
-      const getSlotPos = (slot: CatHouseSlot): DecorPosition => {
-        if (sim.drag && sim.drag.slot === slot && sim.drag.moved) {
-          return { x: sim.drag.curX, y: sim.drag.curY };
-        }
-        return curPositions[slot] || DEFAULT_DECOR_POSITIONS[slot];
-      };
-
-      // 1. HAND-PAINTED 2D CLAN DEN OR TOWN OUTING BACKGROUND
-      const bgImg = roomBgRef.current.img;
+      // 1. FULL-BLEED PIXAR 3D BACKGROUND
+      const bgImg = getRawImage(p.themeImage);
       if (bgImg) {
-        const imgAspect = bgImg.width / bgImg.height;
-        const viewAspect = w / h;
-        let dw = w;
-        let dh = h;
-        let dx = 0;
-        let dy = 0;
-        if (viewAspect > imgAspect) {
-          dh = w / imgAspect;
-          dy = (h - dh) * 0.55;
-        } else {
-          dw = h * imgAspect;
-          dx = (w - dw) * 0.5;
-        }
-        ctx.drawImage(bgImg, dx, dy, dw, dh);
+        drawCoverBackground(ctx, bgImg, w, h, sim.parallaxX, sim.parallaxY);
       } else {
-        ctx.fillStyle = '#2d211b';
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, '#3a2a24');
+        grad.addColorStop(1, '#1f1612');
+        ctx.fillStyle = grad;
         ctx.fillRect(0, 0, w, h);
       }
 
-      // 1B. PIXAR VOLUMETRIC ARCHWAY SUNBEAMS & LANTERN GLOW (Den only)
-      if (isInDen) {
-        const beamPulse = 0.85 + Math.sin(t * 0.85) * 0.15;
-        ctx.save();
-        ctx.globalCompositeOperation = 'screen';
+      // Soft warm sunbeam glow overlay for cozy Pixar depth
+      const sunGrad = ctx.createRadialGradient(w * 0.5, h * 0.16, 10, w * 0.5, h * 0.25, w * 0.65);
+      sunGrad.addColorStop(0, 'rgba(255, 246, 214, 0.14)');
+      sunGrad.addColorStop(1, 'rgba(255, 246, 214, 0)');
+      ctx.fillStyle = sunGrad;
+      ctx.fillRect(0, 0, w, h);
 
-        if (curThemeId === 'oak_den') {
-          // Warm golden forest god-rays streaming from the stone archway onto the cobblestones
-          const sunGrad = ctx.createRadialGradient(
-            w * 0.54,
-            h * 0.30,
-            10,
-            w * 0.44,
-            h * 0.62,
-            Math.max(w, h) * 0.62
-          );
-          sunGrad.addColorStop(0, `rgba(255, 236, 175, ${0.22 * beamPulse})`);
-          sunGrad.addColorStop(0.45, `rgba(255, 214, 130, ${0.11 * beamPulse})`);
-          sunGrad.addColorStop(1, 'rgba(255, 200, 110, 0)');
-          ctx.fillStyle = sunGrad;
-          ctx.fillRect(0, 0, w, h);
-
-          // Warm amber flicker halo around the right wall lantern sconce
-          const lanternPulse = 0.88 + Math.sin(t * 4.3) * 0.12;
-          const lanternGlow = ctx.createRadialGradient(
-            w * 0.825,
-            h * 0.41,
-            4,
-            w * 0.825,
-            h * 0.41,
-            Math.min(w, h) * 0.19
-          );
-          lanternGlow.addColorStop(0, `rgba(255, 210, 110, ${0.34 * lanternPulse})`);
-          lanternGlow.addColorStop(0.55, `rgba(255, 165, 65, ${0.14 * lanternPulse})`);
-          lanternGlow.addColorStop(1, 'rgba(255, 150, 50, 0)');
-          ctx.fillStyle = lanternGlow;
-          ctx.fillRect(0, 0, w, h);
-        } else if (curThemeId === 'blossom_den') {
-          const roseSun = ctx.createRadialGradient(
-            w * 0.50,
-            h * 0.34,
-            10,
-            w * 0.50,
-            h * 0.62,
-            Math.max(w, h) * 0.58
-          );
-          roseSun.addColorStop(0, `rgba(255, 224, 232, ${0.22 * beamPulse})`);
-          roseSun.addColorStop(0.5, `rgba(255, 205, 195, ${0.10 * beamPulse})`);
-          roseSun.addColorStop(1, 'rgba(255, 195, 210, 0)');
-          ctx.fillStyle = roseSun;
-          ctx.fillRect(0, 0, w, h);
-        } else if (curThemeId === 'starclan_den') {
-          const moonGlow = ctx.createRadialGradient(
-            w * 0.64,
-            h * 0.36,
-            10,
-            w * 0.56,
-            h * 0.64,
-            Math.max(w, h) * 0.56
-          );
-          moonGlow.addColorStop(0, `rgba(186, 220, 255, ${0.18 * beamPulse})`);
-          moonGlow.addColorStop(0.5, `rgba(165, 180, 252, ${0.09 * beamPulse})`);
-          moonGlow.addColorStop(1, 'rgba(130, 140, 240, 0)');
-          ctx.fillStyle = moonGlow;
-          ctx.fillRect(0, 0, w, h);
+      // Update Cat locomotion & bounce
+      if (sim.mouse.active && t < sim.mouse.until) {
+        sim.mouse.x += sim.mouse.vx * dt;
+        if (sim.mouse.x < 0.14 || sim.mouse.x > 0.86) {
+          sim.mouse.vx *= -1;
+          sim.mouse.dir *= -1;
         }
-        ctx.restore();
+        sim.catTargetX = sim.mouse.x - sim.mouse.dir * 0.09;
+        sim.catTargetY = sim.mouse.y;
+      } else if (sim.mouse.active) {
+        sim.mouse.active = false;
       }
 
-      sim.propHitboxes = [];
-
-      // 2A. FLOOR RUG (Den only)
-      if (isInDen && curDecor.rug) {
-        const rPos = getSlotPos('rug');
-        const rx = rPos.x * w;
-        const ry = rPos.y * h;
-        const isDragRug = Boolean(sim.drag?.slot === 'rug' && sim.drag.moved);
-        drawStorybookRug(ctx, rx, ry, w, h, curDecor.rug, isDragRug);
-        const radX = Math.min(205, Math.max(115, w * 0.21));
-        const radY = Math.min(52, Math.max(30, h * 0.092));
-        sim.propHitboxes.push({
-          slot: 'rug',
-          itemId: curDecor.rug,
-          cx: rx,
-          cy: ry,
-          rx: radX,
-          ry: radY,
-          anchorX: rPos.x,
-          anchorY: rPos.y,
-        });
+      const cdx = sim.catTargetX - sim.catX;
+      const cdy = sim.catTargetY - sim.catY;
+      const cDist = Math.hypot(cdx, cdy);
+      const isCatWalking = cDist > 0.008 && sim.catAction !== 'dive';
+      if (isCatWalking) {
+        const step = Math.min(cDist, dt * 0.34);
+        sim.catX += (cdx / cDist) * step;
+        sim.catY += (cdy / cDist) * step;
+        if (Math.abs(cdx) > 0.004) sim.catFacing = cdx >= 0 ? 1 : -1;
       }
+      sim.catBounce = Math.max(0, sim.catBounce - dt * 1.9);
+      sim.ownerBounce = Math.max(0, sim.ownerBounce - dt * 1.9);
 
-      // 2B. WALL & LIGHTS (Den only)
-      if (isInDen && curDecor.lights) {
-        const lPos = getSlotPos('lights');
-        const lx = lPos.x * w;
-        const ly = lPos.y * h;
-        const isDragLights = Boolean(sim.drag?.slot === 'lights' && sim.drag.moved);
-        const propSize = Math.min(185, Math.max(118, w * 0.20));
-
-        ctx.save();
-        ctx.translate(lx, ly + (isDragLights ? -8 : 0));
-        if (isDragLights) ctx.scale(1.06, 1.06);
-
-        // Warm ambient fairy glow behind wall decor
-        const glowR = propSize * 0.68;
-        const glow = ctx.createRadialGradient(0, 0, 8, 0, 0, glowR);
-        glow.addColorStop(
-          0,
-          curDecor.lights === 'starlight_chandelier'
-            ? 'rgba(221, 200, 255, 0.50)'
-            : 'rgba(255, 236, 168, 0.45)'
-        );
-        glow.addColorStop(1, 'rgba(255, 236, 168, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(0, 0, glowR, 0, Math.PI * 2);
-        ctx.fill();
-
-        const shelfSprite = getProcessedPropSprite(curDecor.lights);
-        if (shelfSprite) {
-          ctx.drawImage(shelfSprite, -propSize * 0.5, -propSize * 0.5, propSize, propSize);
-        }
-
-        // Animated twinkling fairy glints on the shelf / garland / chandelier!
-        for (let i = 0; i < 4; i++) {
-          const sx = (i - 1.5) * propSize * 0.22;
-          const sy = Math.sin(t * 2.2 + i * 1.4) * 6 - propSize * 0.14;
-          const pulse = 0.5 + 0.5 * Math.sin(t * 3.4 + i * 1.7);
-          ctx.fillStyle = `rgba(255, 249, 200, ${0.45 + pulse * 0.55})`;
-          drawFourPointStar(ctx, sx, sy, 4 + pulse * 4);
-          ctx.fill();
-        }
-        ctx.restore();
-
-        sim.propHitboxes.push({
-          slot: 'lights',
-          itemId: curDecor.lights,
-          cx: lx,
-          cy: ly,
-          rx: propSize * 0.42,
-          ry: propSize * 0.38,
-          anchorX: lPos.x,
-          anchorY: lPos.y,
-        });
-      }
-
-      // 3. PET SIMULATION
-      if (sim.actionMode !== 'idle' && t > sim.actionUntil) {
-        sim.actionMode = 'idle';
-        sim.yarn.active = false;
-      }
-
-      if (sim.bounceTimer > 0) sim.bounceTimer = Math.max(0, sim.bounceTimer - dt);
-      if (sim.kitBounce > 0) sim.kitBounce = Math.max(0, sim.kitBounce - dt);
-      sim.guestBounce[0] = Math.max(0, sim.guestBounce[0] - dt);
-      sim.guestBounce[1] = Math.max(0, sim.guestBounce[1] - dt);
-
-      sim.blinkTimer -= dt;
-      if (sim.blinkTimer < -0.14) sim.blinkTimer = 2.8 + Math.random() * 2.6;
-
-      if (sim.yarn.active) {
-        const yBall = sim.yarn;
-        yBall.x += yBall.vx * dt;
-        yBall.y += yBall.vy * dt;
-        yBall.vz -= 520 * dt;
-        yBall.z += yBall.vz * dt;
-        yBall.rot += yBall.vx * dt * 28;
-        if (yBall.z < 0) {
-          yBall.z = 0;
-          yBall.vz = Math.abs(yBall.vz) * 0.64;
-          yBall.vx *= 0.88;
-          yBall.vy *= 0.88;
-          if (yBall.vz < 28) yBall.vz = 0;
-        }
-        if (yBall.x < 0.14 || yBall.x > 0.86) {
-          yBall.vx *= -0.85;
-          yBall.x = Math.max(0.14, Math.min(0.86, yBall.x));
-        }
-        if (yBall.y < 0.68 || yBall.y > 0.88) {
-          yBall.vy *= -0.85;
-          yBall.y = Math.max(0.68, Math.min(0.88, yBall.y));
-        }
-        sim.targetX = yBall.x;
-        sim.targetY = Math.min(0.86, yBall.y + 0.01);
-        const distToYarn = Math.hypot(sim.catX - yBall.x, sim.catY - yBall.y);
-        if (distToYarn < 0.085 && yBall.z < 45) {
-          yBall.vx = (sim.catX < 0.5 ? 1 : -1) * (0.28 + Math.random() * 0.14);
-          yBall.vy = (Math.random() - 0.5) * 0.06;
-          yBall.vz = 155 + Math.random() * 55;
-          spawnBurst(yBall.x * w, yBall.y * h - 22, 'sparkle', 5, '#f472b6');
-        }
-      }
-
-      if (sim.actionMode === 'idle' && t > sim.nextWanderAt && !curArrangeMode) {
-        // Autonomous Neko-Atsume style play (furniture play when in Den; gentle exploring when out in town!)
-        const activeSlots = isInDen
-          ? (['tower', 'bed', 'plant', 'rug', 'toy'] as CatHouseSlot[]).filter((sl) =>
-              Boolean(curDecor[sl])
-            )
-          : [];
-        if (activeSlots.length > 0 && Math.random() < 0.55) {
-          const pick = activeSlots[Math.floor(Math.random() * activeSlots.length)];
-          const p = getSlotPos(pick);
-          if (pick === 'tower') {
-            sim.actionMode = 'perch';
-            sim.actionUntil = t + 7.0;
-            sim.targetX = Math.max(0.12, Math.min(0.88, p.x));
-            sim.targetY = Math.max(0.62, Math.min(0.88, p.y + 0.01));
-          } else if (pick === 'bed') {
-            sim.actionMode = 'nap';
-            sim.actionUntil = t + 7.5;
-            sim.targetX = Math.max(0.14, Math.min(0.86, p.x));
-            sim.targetY = Math.max(0.64, Math.min(0.88, p.y));
-          } else if (pick === 'plant') {
-            sim.actionMode = 'sniff';
-            sim.actionUntil = t + 6.0;
-            sim.targetX = Math.max(0.14, Math.min(0.86, p.x + (p.x > 0.5 ? -0.10 : 0.10)));
-            sim.targetY = Math.max(0.64, Math.min(0.88, p.y + 0.01));
-          } else if (pick === 'rug') {
-            sim.actionMode = 'knead';
-            sim.actionUntil = t + 6.0;
-            sim.targetX = Math.max(0.16, Math.min(0.84, p.x));
-            sim.targetY = Math.max(0.66, Math.min(0.88, p.y));
-          } else {
-            sim.actionMode = 'eat';
-            sim.actionUntil = t + 5.2;
-            sim.targetX = Math.max(0.16, Math.min(0.84, p.x - 0.11));
-            sim.targetY = Math.max(0.66, Math.min(0.88, p.y));
-          }
-          sim.nextWanderAt = t + 11 + Math.random() * 5;
+      // Update Official FINA Dive Arc + Tight Vertical RIP Entry + 3-Judge Scorecard!
+      let diveArcLift = 0;
+      let diveRot = 0;
+      let diveTuckScale = 1;
+      if (sim.catAction === 'dive') {
+        const prev = sim.diveProgress;
+        const spec = sim.diveSpec;
+        sim.diveProgress = Math.min(1, sim.diveProgress + dt * 0.68);
+        const u = sim.diveProgress;
+        // Parabolic springboard peak + crisp open-out before vertical rip entry
+        diveArcLift = Math.sin(u * Math.PI) * h * spec.peak;
+        if (u < 0.78) {
+          const spinU = u / 0.78;
+          diveRot = spinU * spec.spins * Math.PI * 2;
+          diveTuckScale = spec.form === 'Tuck' ? 0.84 : 0.9;
         } else {
-          sim.targetX = 0.24 + Math.random() * 0.52;
-          sim.targetY = 0.68 + Math.random() * 0.16;
-          sim.nextWanderAt = t + 8 + Math.random() * 5;
+          // Open out straight vertical for clean head-first RIP entry!
+          const openU = (u - 0.78) / 0.22;
+          const endAngle = spec.spins * Math.PI * 2;
+          const targetVertical = Math.round(endAngle / Math.PI) * Math.PI;
+          diveRot = endAngle + (targetVertical - endAngle) * openU;
+          diveTuckScale = 0.86 + 0.14 * openU;
+        }
+
+        // Draw subtle sparkling FINA trajectory trail
+        if (u > 0.05 && u < 0.92 && Math.random() < 0.45) {
+          sim.particles.push({
+            x: sim.catX,
+            y: sim.catY - diveArcLift / h - 0.09,
+            vx: (Math.random() - 0.5) * 0.02,
+            vy: 0.01,
+            size: 8,
+            color: '#fde047',
+            alpha: 0.85,
+            life: 0,
+            maxLife: 0.55,
+            kind: 'sparkle',
+            rot: 0,
+            vrot: 3,
+          });
+        }
+
+        if (prev < 0.92 && u >= 0.92) {
+          // Tight vertical RIP ENTRY sparkle & bubble plume!
+          for (let i = 0; i < 18; i++) {
+            sim.particles.push({
+              x: sim.catX + (Math.random() - 0.5) * 0.035,
+              y: sim.catY - 0.01,
+              vx: (Math.random() - 0.5) * 0.07,
+              vy: -0.22 - Math.random() * 0.22,
+              size: 6 + Math.random() * 5,
+              color: i % 3 === 0 ? '#ffffff' : '#7dd3fc',
+              alpha: 1,
+              life: 0,
+              maxLife: 0.9 + Math.random() * 0.35,
+              kind: 'drop',
+              rot: 0,
+              vrot: 0,
+            });
+          }
+          sim.ripples.push({
+            x: sim.catX,
+            y: sim.catY + 0.01,
+            r: 8,
+            maxR: 88,
+            alpha: 0.95,
+            color: '#e0f2fe',
+          });
+          // Flash Official 3-Judge FINA Scorecard!
+          const pool = [8.5, 9.0, 9.0, 9.5];
+          const j1 = pool[Math.floor(Math.random() * pool.length)];
+          const j2 = pool[Math.floor(Math.random() * pool.length)];
+          const j3 = pool[Math.floor(Math.random() * pool.length)];
+          const total = Number(((j1 + j2 + j3) * spec.dd).toFixed(2));
+          sim.diveScorecard = {
+            spec,
+            judges: [j1, j2, j3],
+            total,
+            until: t + 5.8,
+          };
+        }
+        if (u >= 1) {
+          sim.catAction = 'idle';
+        }
+      } else if (sim.catAction !== 'idle' && t > sim.catActionUntil) {
+        sim.catAction = 'idle';
+      }
+
+      // PDST Swim Team smooth competitive lap sprint across the racing lane!
+      if (p.activeScene === 'swim' && t < sim.swimLapUntil) {
+        const lapWave = Math.sin(t * 2.2);
+        sim.catTargetX = 0.74 + lapWave * 0.13;
+        sim.catTargetY = 0.78 + Math.cos(t * 1.8) * 0.03;
+        if (Math.random() < 0.4) {
+          sim.particles.push({
+            x: sim.catX - (lapWave >= 0 ? 0.05 : -0.05),
+            y: sim.catY - 0.02,
+            vx: (Math.random() - 0.5) * 0.06,
+            vy: -0.05 - Math.random() * 0.05,
+            size: 5 + Math.random() * 4,
+            color: '#e0f2fe',
+            alpha: 0.9,
+            life: 0,
+            maxLife: 0.65,
+            kind: 'drop',
+            rot: 0,
+            vrot: 0,
+          });
         }
       }
 
-      const dxNorm = sim.targetX - sim.catX;
-      const dyNorm = sim.targetY - sim.catY;
-      const distNorm = Math.hypot(dxNorm, dyNorm);
-      const isWalking = distNorm > 0.008;
-
-      if (isWalking) {
-        const moveSpeed = sim.actionMode === 'play' ? 0.34 : 0.22;
-        const step = Math.min(distNorm, moveSpeed * dt);
-        sim.catX += (dxNorm / distNorm) * step;
-        sim.catY += (dyNorm / distNorm) * step;
-        if (Math.abs(dxNorm) > 0.004) sim.facing = dxNorm >= 0 ? 1 : -1;
+      // Update Jessica gentle walking in Den / Hospital / Shop / Park / Spa
+      const odx = sim.ownerTargetX - sim.ownerX;
+      const ody = sim.ownerTargetY - sim.ownerY;
+      const oDist = Math.hypot(odx, ody);
+      if (oDist > 0.008) {
+        const step = Math.min(oDist, dt * 0.28);
+        sim.ownerX += (odx / oDist) * step;
+        sim.ownerY += (ody / oDist) * step;
       }
 
-      // Smoothly lift cat onto the Cat Tower lookout perch when playing on the tower!
-      const targetPerchLift =
-        sim.actionMode === 'perch' && !isWalking ? Math.min(115, h * 0.20) : 0;
-      sim.perchLift += (targetPerchLift - sim.perchLift) * Math.min(1, dt * 6.5);
+      // 2. DEN RUG + HANGING LIGHTS (Den only)
+      if (p.activeScene === 'den') {
+        const rugId = p.placedDecor.rug;
+        if (rugId) {
+          const rPos =
+            sim.dragSlot === 'rug'
+              ? { x: sim.dragX, y: sim.dragY }
+              : p.decorPositions.rug || DEFAULT_DECOR_POSITIONS.rug;
+          const rx = Math.min(w * 0.16, 155);
+          const ry = rx * 0.36;
+          drawWovenRug(
+            ctx,
+            rugId,
+            rPos.x * w + sim.parallaxX * 0.35,
+            rPos.y * h + sim.parallaxY * 0.35,
+            rx,
+            ry
+          );
+        }
 
-      if (curKit) {
-        const desiredKitX = Math.max(0.14, Math.min(0.86, sim.catX + (sim.catX > 0.55 ? -0.17 : 0.17)));
-        const desiredKitY = Math.max(0.66, Math.min(0.87, sim.catY + 0.03));
-        const kdx = desiredKitX - sim.kitX;
-        const kdy = desiredKitY - sim.kitY;
-        const kdist = Math.hypot(kdx, kdy);
-        if (kdist > 0.015) {
-          const kStep = Math.min(kdist, 0.16 * dt);
-          sim.kitX += (kdx / kdist) * kStep;
-          sim.kitY += (kdy / kdist) * kStep;
-          if (Math.abs(kdx) > 0.005) sim.kitFacing = kdx >= 0 ? 1 : -1;
+        const lightsId = p.placedDecor.lights;
+        if (lightsId && DEN_ITEM_IMAGES[lightsId]) {
+          const lPos =
+            sim.dragSlot === 'lights'
+              ? { x: sim.dragX, y: sim.dragY }
+              : p.decorPositions.lights || DEFAULT_DECOR_POSITIONS.lights;
+          const spr = getCutoutSprite(DEN_ITEM_IMAGES[lightsId], 360);
+          if (spr) {
+            const lh = h * DECOR_SIZE_RATIO.lights;
+            const lw = (spr.w / spr.h) * lh;
+            const lx = lPos.x * w + sim.parallaxX * 0.5;
+            const ly = lPos.y * h + sim.parallaxY * 0.4 + Math.sin(t * 2.1) * 3;
+            // Warm lantern halo
+            const halo = ctx.createRadialGradient(lx, ly, 4, lx, ly, lw * 0.65);
+            halo.addColorStop(0, 'rgba(254, 240, 138, 0.34)');
+            halo.addColorStop(1, 'rgba(254, 240, 138, 0)');
+            ctx.fillStyle = halo;
+            ctx.beginPath();
+            ctx.arc(lx, ly, lw * 0.65, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.drawImage(spr.canvas, lx - lw / 2, ly - lh / 2, lw, lh);
+          }
         }
       }
 
-      // Update Star Bubbles (float upward, sway, and let cat swat low bubbles!)
-      for (let i = sim.bubbles.length - 1; i >= 0; i--) {
-        const b = sim.bubbles[i];
-        b.x += (b.vx + Math.sin(t * 2.2 + b.phase) * 0.018) * dt;
-        b.y += b.vy * dt;
-        if (b.y < 0.08) {
-          sim.bubbles.splice(i, 1);
+      // 3. TAP & WATER RIPPLES
+      for (let i = sim.ripples.length - 1; i >= 0; i--) {
+        const rp = sim.ripples[i];
+        rp.r += dt * 115;
+        rp.alpha -= dt * 1.15;
+        if (rp.alpha <= 0 || rp.r >= rp.maxR) {
+          sim.ripples.splice(i, 1);
           continue;
         }
-        if (Math.hypot(sim.catX - b.x, sim.catY - 0.14 - b.y) < 0.075) {
-          sim.bubbles.splice(i, 1);
-          spawnBurst(b.x * w, b.y * h, 'sparkle', 6, '#7dd3fc');
-          sim.bounceTimer = 0.4;
-        }
-      }
-      if (sim.bubbles.length > 0 && sim.actionMode === 'play' && !sim.yarn.active && !curWandMode) {
-        const lowBubble = sim.bubbles[0];
-        sim.targetX = Math.max(0.16, Math.min(0.84, lowBubble.x));
-        sim.targetY = Math.max(0.68, Math.min(0.86, Math.max(0.72, lowBubble.y + 0.12)));
+        ctx.save();
+        ctx.strokeStyle = rp.color;
+        ctx.globalAlpha = Math.max(0, rp.alpha);
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(rp.x * w, rp.y * h, rp.r, rp.r * 0.36, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       }
 
-      // Update Scurrying Wind-Up Toy Mouse!
-      if (sim.toyMouse.active) {
-        const m = sim.toyMouse;
-        m.x += m.vx * dt;
-        if (m.x < 0.13) {
-          m.x = 0.13;
-          m.vx = Math.abs(m.vx);
-        } else if (m.x > 0.87) {
-          m.x = 0.87;
-          m.vx = -Math.abs(m.vx);
-        }
-        sim.targetX = m.x;
-        sim.targetY = m.y;
-        if (Math.hypot(sim.catX - m.x, sim.catY - m.y) < 0.07) {
-          m.active = false;
-          sim.bounceTimer = 0.75;
-          spawnBurst(m.x * w, m.y * h - 14, 'sparkle', 10, '#facc15');
-          spawnBurst(m.x * w, m.y * h - 18, 'heart', 5, '#f43f5e');
-          propsRef.current.onCatchReward?.('mouse');
-        } else if (t > m.until) {
-          m.active = false;
-        }
-      }
+      // 4. DEPTH-SORTED FOREGROUND ACTORS & DEN FURNITURE
+      type Renderable = { y: number; draw: () => void };
+      const drawList: Renderable[] = [];
 
-      // Ambient Golden StarClan Firefly spawns gently in Den & Blossom Park for kids to tap & catch!
-      const allowFireflyScene = curScene === 'den' || curScene === 'park';
-      if (!allowFireflyScene) {
-        sim.goldenFirefly.active = false;
-      } else if (!sim.goldenFirefly.active && t > sim.goldenFirefly.nextSpawnAt) {
-        sim.goldenFirefly.active = true;
-        sim.goldenFirefly.x = Math.random() < 0.5 ? 0.06 : 0.94;
-        sim.goldenFirefly.y = 0.36 + Math.random() * 0.24;
-        sim.goldenFirefly.vx = sim.goldenFirefly.x < 0.5 ? 0.055 : -0.055;
-        sim.goldenFirefly.phase = Math.random() * Math.PI * 2;
-      } else if (sim.goldenFirefly.active) {
-        sim.goldenFirefly.x += sim.goldenFirefly.vx * dt;
-        if (sim.goldenFirefly.x < 0.02 || sim.goldenFirefly.x > 0.98) {
-          sim.goldenFirefly.active = false;
-          sim.goldenFirefly.nextSpawnAt = t + 16 + Math.random() * 10;
-        }
-      }
-
-      if (sim.actionMode === 'eat' && !isWalking && Math.random() < dt * 3.2) {
-        spawnBurst(sim.catX * w + 28 * sim.facing, sim.catY * h - 65, 'sparkle', 1, '#fbbf24');
-      } else if (sim.actionMode === 'brush' && Math.random() < dt * 4.5) {
-        spawnBurst(sim.catX * w, sim.catY * h - 115, 'heart', 1, '#f472b6');
-        spawnBurst(sim.catX * w, sim.catY * h - 95, 'sparkle', 1, '#fde047');
-      } else if (sim.actionMode === 'nap' && !isWalking && Math.random() < dt * 1.4) {
-        spawnBurst(sim.catX * w + 24, sim.catY * h - 74, 'zzz', 1, '#a78bfa');
-      } else if (sim.actionMode === 'perch' && !isWalking && Math.random() < dt * 2.5) {
-        spawnBurst(sim.catX * w, sim.catY * h - sim.perchLift - 115, 'sparkle', 1, '#fde047');
-      } else if (sim.actionMode === 'sniff' && !isWalking && Math.random() < dt * 3.0) {
-        spawnBurst(sim.catX * w + 18 * sim.facing, sim.catY * h - 85, 'sparkle', 1, '#4ade80');
-      } else if (sim.actionMode === 'knead' && !isWalking && Math.random() < dt * 2.8) {
-        spawnBurst(sim.catX * w, sim.catY * h - 95, 'heart', 1, '#f472b6');
-      } else if (sim.actionMode === 'firefly' && !isWalking && Math.random() < dt * 4.2) {
-        spawnBurst(sim.catX * w + (Math.random() - 0.5) * 60, sim.catY * h - 150, 'sparkle', 1, '#fef08a');
-      } else if (sim.actionMode === 'dance' && Math.random() < dt * 5.2) {
-        spawnBurst(sim.catX * w + (Math.random() - 0.5) * 80, sim.catY * h - 120, 'note', 1, '#d94b75');
-        spawnBurst(sim.catX * w + (Math.random() - 0.5) * 80, sim.catY * h - 110, 'sparkle', 1, '#facc15');
-      } else if (sim.actionMode === 'heal' && Math.random() < dt * 6.0) {
-        spawnBurst(sim.catX * w + (Math.random() - 0.5) * 65, sim.catY * h - 105, 'sparkle', 1, '#34d399');
-        spawnBurst(sim.catX * w + (Math.random() - 0.5) * 65, sim.catY * h - 115, 'heart', 1, '#f472b6');
-      }
-
-      // 4. Y-DEPTH SORTED FLOOR FURNITURE + PIXAR 3D CATS!
-      sim.hitboxes = [];
-      const baseCatHeight = Math.min(295, Math.max(190, h * 0.53));
-
-      type DrawActor = { sortY: number; draw: () => void };
-      const actors: DrawActor[] = [];
-
-      // Floor furniture helper (Pixar 3D illustrated props with warm grounded shadows & drag lift!)
-      const addFloorProp = (
-        slot: 'bed' | 'tower' | 'plant' | 'toy',
-        itemId: string | null,
-        sizeRatio: number,
-        bottomOffset: number,
-        shadowRxRatio: number
-      ) => {
-        if (!itemId) return;
-        const pos = getSlotPos(slot);
-        const px = pos.x * w;
-        const py = pos.y * h;
-        const isDraggingThis = Boolean(sim.drag?.slot === slot && sim.drag.moved);
-        const drawSize = Math.min(240, Math.max(108, h * sizeRatio));
-        const sprite = getProcessedPropSprite(itemId);
-
-        // Bed sits slightly underneath sleeping cat when at same Y!
-        const sortBias = slot === 'bed' ? -14 : 0;
-
-        sim.propHitboxes.push({
-          slot,
-          itemId,
-          cx: px,
-          cy: py - drawSize * (bottomOffset - 0.5),
-          rx: drawSize * 0.36,
-          ry: drawSize * 0.34,
-          anchorX: pos.x,
-          anchorY: pos.y,
-        });
-
-        actors.push({
-          sortY: isDraggingThis ? 9999 : py + sortBias,
-          draw: () => {
-            ctx.save();
-            // Grounded warm contact shadow
-            const shScale = isDraggingThis ? 0.88 : 1;
-            const shY = isDraggingThis ? py + 10 : py + 4;
-            const grad = ctx.createRadialGradient(px, shY, 4, px, shY, drawSize * shadowRxRatio * shScale);
-            grad.addColorStop(0, isDraggingThis ? 'rgba(34, 18, 10, 0.32)' : 'rgba(34, 18, 10, 0.25)');
-            grad.addColorStop(1, 'rgba(34, 18, 10, 0)');
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.ellipse(
-              px,
-              shY,
-              drawSize * shadowRxRatio * shScale,
-              drawSize * shadowRxRatio * 0.26 * shScale,
-              0,
-              0,
-              Math.PI * 2
-            );
-            ctx.fill();
-
-            ctx.translate(px, py - (isDraggingThis ? 14 : 0));
-            if (isDraggingThis) ctx.scale(1.07, 1.07);
-
-            if (sprite) {
-              // Harmonize furniture lighting seamlessly with the active Den Hollow atmosphere!
-              if (curThemeId === 'blossom_den') {
-                ctx.filter = 'brightness(1.03) saturate(1.05) sepia(0.06) hue-rotate(-10deg)';
-              } else if (curThemeId === 'starclan_den') {
-                ctx.filter = 'brightness(0.90) saturate(0.96) hue-rotate(8deg)';
-              } else {
-                ctx.filter = 'brightness(1.01) saturate(1.03) sepia(0.05)';
-              }
-              ctx.drawImage(sprite, -drawSize * 0.5, -drawSize * bottomOffset, drawSize, drawSize);
-              ctx.filter = 'none';
-            }
-
-            // Subtle living animations on special magical items
-            if (itemId === 'starclan_hammock' || itemId === 'moonbeam_perch') {
-              for (let i = 0; i < 3; i++) {
-                const ang = t * 1.4 + i * 2.1;
-                const sx = Math.cos(ang) * drawSize * 0.32;
-                const sy = -drawSize * 0.48 + Math.sin(ang * 1.3) * 14;
-                ctx.fillStyle = 'rgba(254, 240, 138, 0.85)';
-                drawFourPointStar(ctx, sx, sy, 5.5);
-                ctx.fill();
-              }
-            } else if (itemId === 'moonpool_fountain') {
-              const rip = (t * 0.85) % 1;
-              ctx.strokeStyle = `rgba(186, 230, 253, ${(1 - rip) * 0.85})`;
-              ctx.lineWidth = 2;
+      // 4a. Standing Den Furniture (tower, bed, plant, toy)
+      if (p.activeScene === 'den') {
+        const standSlots: CatHouseSlot[] = ['tower', 'bed', 'plant', 'toy'];
+        for (const slot of standSlots) {
+          const itemId = p.placedDecor[slot];
+          if (!itemId || !DEN_ITEM_IMAGES[itemId]) continue;
+          const pos =
+            sim.dragSlot === slot
+              ? { x: sim.dragX, y: sim.dragY }
+              : p.decorPositions[slot] || DEFAULT_DECOR_POSITIONS[slot];
+          drawList.push({
+            y: pos.y,
+            draw: () => {
+              const spr = getCutoutSprite(DEN_ITEM_IMAGES[itemId], 380);
+              if (!spr) return;
+              const dh = h * DECOR_SIZE_RATIO[slot];
+              const dw = (spr.w / spr.h) * dh;
+              const cx = pos.x * w + sim.parallaxX * 0.25;
+              const by = pos.y * h + sim.parallaxY * 0.25;
+              // Soft ground shadow
+              ctx.fillStyle = 'rgba(24, 14, 9, 0.26)';
               ctx.beginPath();
-              ctx.ellipse(0, -drawSize * 0.36, 10 + rip * 26, 4 + rip * 9, 0, 0, Math.PI * 2);
-              ctx.stroke();
-            } else if (itemId === 'butterfly_music_box') {
-              const bx = Math.sin(t * 2.4) * 18;
-              const by = -drawSize * 0.62 + Math.cos(t * 3.6) * 7;
-              const flap = Math.abs(Math.cos(t * 10)) * 8 + 3;
-              ctx.fillStyle = '#fde047';
-              ctx.beginPath();
-              ctx.ellipse(bx - flap * 0.65, by, flap, 5, -0.3, 0, Math.PI * 2);
-              ctx.ellipse(bx + flap * 0.65, by, flap, 5, 0.3, 0, Math.PI * 2);
+              ctx.ellipse(cx, by - 4, dw * 0.42, Math.max(7, dw * 0.11), 0, 0, Math.PI * 2);
               ctx.fill();
-            }
-            ctx.restore();
-          },
-        });
-      };
-
-      if (isInDen) {
-        addFloorProp('tower', curDecor.tower, 0.42, 0.90, 0.34);
-        addFloorProp('plant', curDecor.plant, 0.27, 0.88, 0.36);
-        addFloorProp('bed', curDecor.bed, 0.30, 0.78, 0.44);
-        addFloorProp('toy', curDecor.toy, 0.27, 0.80, 0.42);
-      }
-
-      // Guest Clanmates (Den only)
-      const guestSpots = [
-        { x: 0.34, y: 0.72, facing: 1 },
-        { x: 0.72, y: 0.73, facing: -1 },
-      ];
-      if (isInDen) {
-        curGuests.forEach((guest, idx) => {
-        const spot = guestSpots[idx] || guestSpots[0];
-        const gx = spot.x * w;
-        const gy = spot.y * h;
-        const gSize = baseCatHeight * 0.76;
-        const gSprite = getProcessedSprite(
-          'idle',
-          guest.id,
-          guest.fur,
-          guest.eye,
-          NATURAL_GINGER_IDS.has(guest.id)
-        );
-        actors.push({
-          sortY: gy,
-          draw: () => {
-            const danceHop =
-              sim.actionMode === 'dance' ? Math.abs(Math.sin(t * 7.5 + idx * 1.4)) * 16 : 0;
-            const bounce =
-              sim.guestBounce[idx] > 0 ? Math.sin(sim.guestBounce[idx] * Math.PI * 3.5) * 14 : 0;
-            const breathe = Math.sin(t * 2.1 + idx * 1.7) * 0.018;
-            ctx.fillStyle = 'rgba(38, 22, 12, 0.20)';
-            ctx.beginPath();
-            ctx.ellipse(gx, gy + 3, gSize * 0.27, gSize * 0.072, 0, 0, Math.PI * 2);
-            ctx.fill();
-
-            if (gSprite) {
-              ctx.save();
-              ctx.translate(gx, gy - Math.max(0, bounce) - danceHop);
-              ctx.rotate(sim.actionMode === 'dance' ? Math.sin(t * 7.5 + idx) * 0.08 : 0);
-              ctx.scale(spot.facing * (1 - breathe * 0.5), 1 + breathe);
-              ctx.drawImage(gSprite, -gSize * 0.5, -gSize * 0.93, gSize, gSize);
-              ctx.restore();
-            }
-
-            sim.hitboxes.push({
-              cat: guest,
-              x: gx,
-              y: gy - gSize * 0.44,
-              radius: gSize * 0.26,
-              isMain: false,
-              guestIdx: idx,
-            });
-          },
-        });
-      });
-      }
-
-      // Companion Kit (Den only)
-      if (isInDen && curKit) {
-        const kx = sim.kitX * w;
-        const ky = sim.kitY * h;
-        const kSize = baseCatHeight * 0.55;
-        const kSprite = getProcessedSprite('idle', `kit_${curKit.id}`, curKit.fur, curKit.eye, false);
-        const kitAsCat: WarriorCat = {
-          ...curCat,
-          id: curKit.id,
-          name: curKit.name,
-          fur: curKit.fur,
-          eye: curKit.eye,
-        };
-        actors.push({
-          sortY: ky,
-          draw: () => {
-            const bounce = sim.kitBounce > 0 ? Math.sin(sim.kitBounce * Math.PI * 3.2) * 11 : 0;
-            const hop = Math.abs(Math.sin(t * 2.6)) * 2.2;
-            ctx.fillStyle = 'rgba(38, 22, 12, 0.18)';
-            ctx.beginPath();
-            ctx.ellipse(kx, ky + 2, kSize * 0.26, kSize * 0.068, 0, 0, Math.PI * 2);
-            ctx.fill();
-            if (kSprite) {
-              ctx.save();
-              ctx.translate(kx, ky - hop - Math.max(0, bounce));
-              ctx.scale(sim.kitFacing, 1);
-              ctx.drawImage(kSprite, -kSize * 0.5, -kSize * 0.93, kSize, kSize);
-              ctx.restore();
-            }
-            sim.hitboxes.push({
-              cat: kitAsCat,
-              x: kx,
-              y: ky - kSize * 0.42,
-              radius: kSize * 0.26,
-              isMain: false,
-              guestIdx: -1,
-            });
-          },
-        });
-      }
-
-      // Main Active Warrior Cat — Baby Kitten has its own adorable chubby kitten look vs Grown-Up Adult Cat!
-      const mainX = sim.catX * w;
-      const mainY = sim.catY * h;
-      const activePose: CatPose =
-        sim.actionMode === 'nap' && !isWalking
-          ? 'sleep'
-          : curIsBaby
-            ? 'kitten'
-            : sim.actionMode === 'eat' && !isWalking
-              ? 'eat'
-              : sim.actionMode === 'play' || (sim.actionMode === 'firefly' && !isWalking)
-                ? 'play'
-                : 'idle';
-
-      const mainSprite = getProcessedSprite(
-        activePose,
-        curCat.id,
-        curCat.fur,
-        curCat.eye,
-        NATURAL_GINGER_IDS.has(curCat.id)
-      );
-
-      actors.push({
-        sortY: sim.perchLift > 8 ? mainY + 20 : mainY,
-        draw: () => {
-          const poseScale =
-            activePose === 'sleep'
-              ? 0.78
-              : sim.perchLift > 8
-                ? 0.84
-                : activePose === 'eat'
-                  ? 1.04
-                  : activePose === 'play'
-                    ? 1.04
-                    : 1.0;
-          const drawSize = baseCatHeight * poseScale * curGrowthScale;
-
-          const isSickNow =
-            curEventKind === 'cold' ||
-            curEventKind === 'thorn' ||
-            curEventKind === 'tummy' ||
-            curEventKind === 'muddy';
-          const sickShiverX = isSickNow && !isWalking ? Math.sin(t * 22) * 1.6 : 0;
-          const danceBounce =
-            sim.actionMode === 'dance' ? Math.abs(Math.sin(t * 8.2)) * 22 : 0;
-          const danceTilt =
-            sim.actionMode === 'dance' ? Math.sin(t * 8.2) * 0.12 : 0;
-          const petBounce =
-            sim.bounceTimer > 0 ? Math.abs(Math.sin(sim.bounceTimer * Math.PI * 3)) * 15 : 0;
-          const walkHop = isWalking ? Math.abs(Math.sin(t * 13)) * 11 : 0;
-          const playArc =
-            activePose === 'play'
-              ? 14 + Math.abs(Math.sin(t * 6.5)) * 20
-              : sim.actionMode === 'sniff' && !isWalking
-                ? Math.abs(Math.sin(t * 5.2)) * 9
-                : sim.actionMode === 'knead' && !isWalking
-                  ? Math.abs(Math.sin(t * 4.4)) * 5
-                  : 0;
-          const walkTilt = isWalking
-            ? Math.sin(t * 13) * 0.05
-            : sim.actionMode === 'knead' && !isWalking
-              ? Math.sin(t * 4.4) * 0.06
-              : 0;
-          const eatBob = activePose === 'eat' ? Math.sin(t * 7.5) * 3.5 : 0;
-          const brushSway = sim.actionMode === 'brush' ? Math.sin(t * 6) * 0.045 : 0;
-          const breathe =
-            activePose === 'sleep' ? Math.sin(t * 1.6) * 0.032 : Math.sin(t * 2.4) * 0.018;
-
-          const isSwimScene = curScene === 'swim';
-          const isDiveScene = curScene === 'dive';
-          const isWalkScene = curScene === 'walk';
-
-          const swimBob = isSwimScene ? Math.sin(t * 2.8) * 6 : 0;
-          const diveLeap =
-            isDiveScene && (sim.actionMode === 'play' || sim.actionMode === 'dance')
-              ? Math.abs(Math.sin(t * 5.2)) * 42
-              : isDiveScene
-                ? Math.sin(t * 2.4) * 5
-                : 0;
-          const walkStrollBob = isWalkScene ? Math.abs(Math.sin(t * 5.6)) * 6 : 0;
-
-          const liftY =
-            petBounce +
-            walkHop +
-            playArc +
-            danceBounce +
-            sim.perchLift +
-            diveLeap +
-            walkStrollBob;
-          const shadowShrink = Math.max(0.72, 1 - liftY / 160);
-
-          // In "Cat Walk with Jessica" scene, draw a cute curved cat leash from Jessica's outstretched hand to her cat!
-          if (isWalkScene) {
-            const handX = w * 0.464;
-            const handY = h * 0.562;
-            const collarX = mainX - drawSize * 0.14;
-            const collarY = mainY - liftY - drawSize * 0.44;
-            const sagX = (handX + collarX) * 0.5;
-            const sagY = Math.max(handY, collarY) + Math.min(36, h * 0.065) + Math.sin(t * 5.6) * 3;
-
-            ctx.save();
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-            ctx.lineWidth = 5.5;
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.moveTo(handX, handY);
-            ctx.quadraticCurveTo(sagX, sagY, collarX, collarY);
-            ctx.stroke();
-
-            ctx.strokeStyle = '#e15b86';
-            ctx.lineWidth = 3.2;
-            ctx.beginPath();
-            ctx.moveTo(handX, handY);
-            ctx.quadraticCurveTo(sagX, sagY, collarX, collarY);
-            ctx.stroke();
-
-            // Little golden clasp where leash attaches to cat collar
-            ctx.fillStyle = '#fbbf24';
-            ctx.strokeStyle = '#92400e';
-            ctx.lineWidth = 1.4;
-            ctx.beginPath();
-            ctx.arc(collarX, collarY, 4.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-            ctx.restore();
-          }
-
-          // In "Swimming with Jessica" or "Diving with Jessica" scenes, draw animated sparkling water ripples!
-          if (isSwimScene || isDiveScene) {
-            ctx.save();
-            const rippleBaseY = mainY + 4;
-            for (let r = 0; r < 2; r++) {
-              const phase = (t * 0.75 + r * 0.5) % 1;
-              const rx = drawSize * (0.28 + phase * 0.34);
-              const ry = drawSize * (0.07 + phase * 0.085);
-              ctx.strokeStyle = `rgba(255, 255, 255, ${(1 - phase) * 0.72})`;
-              ctx.lineWidth = 2.6 - phase * 1.4;
-              ctx.beginPath();
-              ctx.ellipse(mainX, rippleBaseY, rx, ry, 0, 0, Math.PI * 2);
-              ctx.stroke();
-            }
-            ctx.restore();
-          } else {
-            ctx.save();
-            // Soft warm ambient occlusion + contact shadow grounded on floor/path
-            const outerRx = drawSize * (activePose === 'sleep' ? 0.42 : 0.36) * shadowShrink;
-            const outerRy = drawSize * 0.098 * shadowShrink;
-            const shGrad = ctx.createRadialGradient(mainX, mainY + 4, 4, mainX, mainY + 4, outerRx);
-            shGrad.addColorStop(0, 'rgba(28, 15, 8, 0.34)');
-            shGrad.addColorStop(0.55, 'rgba(36, 19, 10, 0.18)');
-            shGrad.addColorStop(1, 'rgba(36, 19, 10, 0)');
-            ctx.fillStyle = shGrad;
-            ctx.beginPath();
-            ctx.ellipse(mainX, mainY + 4, outerRx, outerRy, 0, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.fillStyle = 'rgba(24, 12, 6, 0.22)';
-            ctx.beginPath();
-            ctx.ellipse(
-              mainX,
-              mainY + 2,
-              drawSize * (activePose === 'sleep' ? 0.26 : 0.22) * shadowShrink,
-              drawSize * 0.052 * shadowShrink,
-              0,
-              0,
-              Math.PI * 2
-            );
-            ctx.fill();
-            ctx.restore();
-          }
-
-          if (mainSprite) {
-            ctx.save();
-            ctx.translate(mainX + sickShiverX, mainY - liftY + eatBob + swimBob);
-            ctx.rotate(
-              walkTilt +
-                brushSway +
-                danceTilt +
-                (isSwimScene ? Math.sin(t * 2.2) * 0.045 : 0) +
-                (isWalkScene ? Math.sin(t * 5.6) * 0.035 : 0)
-            );
-            const sleepSquash = activePose === 'sleep' ? 0.88 : 1;
-            const sx = sim.facing * (1 - breathe * 0.45 + (petBounce > 0 ? 0.04 : 0));
-            const sy = (1 + breathe + (petBounce > 0 ? 0.03 : 0)) * sleepSquash;
-            ctx.scale(sx, sy);
-
-            if (activePose === 'idle') {
-              drawBackAccessory(ctx, curEquipped.back, drawSize, drawSize, t);
-            }
-
-            // Subtle warm storybook lighting harmonization
-            if (isInDen && curThemeId === 'oak_den') {
-              ctx.filter = 'brightness(1.02) drop-shadow(0 6px 12px rgba(40, 22, 10, 0.18))';
-            } else if (isInDen && curThemeId === 'blossom_den') {
-              ctx.filter = 'brightness(1.03) drop-shadow(0 6px 12px rgba(80, 35, 55, 0.18))';
-            } else if (isInDen && curThemeId === 'starclan_den') {
-              ctx.filter = 'brightness(0.95) drop-shadow(0 6px 14px rgba(140, 175, 255, 0.26))';
-            } else {
-              ctx.filter = 'drop-shadow(0 5px 10px rgba(32, 22, 16, 0.22))';
-            }
-
-            const bottomRatio = isSwimScene ? 0.78 : 0.90;
-            ctx.drawImage(mainSprite, -drawSize * 0.5, -drawSize * bottomRatio, drawSize, drawSize);
-            ctx.filter = 'none';
-
-            // Cute glossy food bowl right in front of the cat when eating!
-            if (activePose === 'eat') {
-              ctx.save();
-              ctx.scale(sim.facing, 1);
-              const bowlY = -drawSize * 0.04;
-              ctx.fillStyle = '#fef3c7';
-              ctx.strokeStyle = '#d97706';
-              ctx.lineWidth = 2.2;
-              ctx.beginPath();
-              ctx.ellipse(drawSize * 0.16, bowlY, drawSize * 0.14, drawSize * 0.055, 0, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.stroke();
-              ctx.fillStyle = '#e07a3f';
-              ctx.beginPath();
-              ctx.ellipse(drawSize * 0.16, bowlY - 2, drawSize * 0.1, drawSize * 0.032, 0, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.restore();
-            }
-
-            drawFrontAccessories(ctx, curEquipped, drawSize, drawSize, activePose);
-
-            if (sim.actionMode === 'brush') {
-              const sweep = Math.sin(t * 5.2) * drawSize * 0.16;
-              const sheen = ctx.createRadialGradient(
-                sweep,
-                -drawSize * 0.48,
-                4,
-                sweep,
-                -drawSize * 0.48,
-                drawSize * 0.22
-              );
-              sheen.addColorStop(0, 'rgba(255, 250, 220, 0.55)');
-              sheen.addColorStop(1, 'rgba(255, 250, 220, 0)');
-              ctx.fillStyle = sheen;
-              ctx.beginPath();
-              ctx.arc(sweep, -drawSize * 0.48, drawSize * 0.22, 0, Math.PI * 2);
-              ctx.fill();
-            }
-
-            if (isSickNow) {
-              // Cute floating illness status bubble right above the cat so kids spot it instantly!
-              const iconY = -drawSize * 0.98 + Math.sin(t * 4.2) * 4;
-              ctx.save();
-              ctx.scale(sim.facing, 1); // Keep bubble unmirrored
-              ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-              ctx.strokeStyle = curEventKind === 'cold' ? '#38bdf8' : curEventKind === 'thorn' ? '#f43f5e' : '#f59e0b';
-              ctx.lineWidth = 2.4;
-              ctx.beginPath();
-              ctx.arc(0, iconY, 17, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.stroke();
-              ctx.font = '18px system-ui, sans-serif';
-              ctx.textAlign = 'center';
-              ctx.textBaseline = 'middle';
-              const evIcon =
-                curEventKind === 'cold'
-                  ? '🤧'
-                  : curEventKind === 'thorn'
-                    ? '🩹'
-                    : curEventKind === 'tummy'
-                      ? '🍵'
-                      : '🫧';
-              ctx.fillText(evIcon, 0, iconY + 1);
-              ctx.restore();
-            }
-
-            ctx.restore();
-          }
-
-          sim.hitboxes.push({
-            cat: curCat,
-            x: mainX,
-            y: mainY - drawSize * 0.46,
-            radius: Math.max(46, drawSize * 0.28),
-            isMain: true,
-            guestIdx: -1,
+              ctx.drawImage(spr.canvas, cx - dw / 2, by - dh, dw, dh);
+            },
           });
+        }
+      }
+
+      // 4b. Pixar-3D Jessica (drawn in Den, Hospital, Shop, Park, Spa — swim/dive/walk already star Jessica inside the Pixar 3D scene!)
+      const jessicaAlreadyInScene =
+        p.activeScene === 'swim' || p.activeScene === 'dive' || p.activeScene === 'walk';
+      if (!jessicaAlreadyInScene) {
+        drawList.push({
+          y: sim.ownerY,
+          draw: () => {
+            const isPlayingPose = t < sim.ownerPlayUntil;
+            const customUrl = customOwnerUrlRef.current;
+            const spriteSrc = customUrl
+              ? customUrl
+              : isPlayingPose
+                ? REAL_JESSICA_PLAY_IMG
+                : REAL_JESSICA_STAND_IMG;
+            const spr = customUrl
+              ? (() => {
+                  const im = getRawImage(customUrl);
+                  if (!im) return null;
+                  const c = document.createElement('canvas');
+                  c.width = im.naturalWidth;
+                  c.height = im.naturalHeight;
+                  const cc = c.getContext('2d');
+                  cc?.drawImage(im, 0, 0);
+                  return { canvas: c, w: c.width, h: c.height };
+                })()
+              : getCutoutSprite(spriteSrc, 480);
+            if (!spr) return;
+
+            const baseH = h * (isPlayingPose && !customUrl ? 0.38 : 0.46);
+            const breathe = 1 + Math.sin(t * 2.2) * 0.012;
+            const hop = sim.ownerBounce > 0 ? Math.sin(sim.ownerBounce * Math.PI) * 18 : 0;
+            const dh = baseH * breathe;
+            const dw = (spr.w / spr.h) * dh;
+            const cx = sim.ownerX * w - sim.parallaxX * 0.25;
+            const by = sim.ownerY * h - sim.parallaxY * 0.2;
+
+            // Ground shadow
+            ctx.fillStyle = 'rgba(24, 14, 9, 0.28)';
+            ctx.beginPath();
+            ctx.ellipse(cx, by - 4, dw * 0.34, 11, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.save();
+            ctx.translate(cx, by - hop);
+            const walkTilt = oDist > 0.01 ? Math.sin(t * 11) * 0.04 : Math.sin(t * 1.6) * 0.012;
+            ctx.rotate(walkTilt);
+            ctx.drawImage(spr.canvas, -dw / 2, -dh, dw, dh);
+            ctx.restore();
+          },
+        });
+      }
+
+      // 4c. Main Active Warrior Cat (or Baby Kitten!)
+      drawList.push({
+        y: sim.catY,
+        draw: () => {
+          const catSrc = p.isBabyKitten
+            ? BABY_KITTEN_IMG
+            : CAT_PORTRAIT_IMAGES[p.activeCat.id] || BABY_KITTEN_IMG;
+          const spr = getCutoutSprite(catSrc, 420);
+          if (!spr) return;
+
+          const growthMult = p.isBabyKitten ? 0.72 : Math.max(0.75, Math.min(1.12, p.catGrowthScale));
+          const baseH = h * 0.29 * growthMult;
+          const isSwimming = p.activeScene === 'swim' || (p.activeScene === 'dive' && sim.catAction !== 'dive');
+          const walkHop = isCatWalking ? Math.abs(Math.sin(t * 12)) * 12 : 0;
+          const danceHop = sim.catAction === 'dance' ? Math.abs(Math.sin(t * 9)) * 26 : 0;
+          const playHop = sim.catBounce > 0 ? Math.sin(sim.catBounce * Math.PI) * 26 : 0;
+          const swimBob = isSwimming ? Math.sin(t * 3.1) * 6 : 0;
+          const totalLift = walkHop + danceHop + playHop + diveArcLift - swimBob;
+
+          const squashY =
+            sim.catAction === 'nap'
+              ? 0.86 + Math.sin(t * 1.8) * 0.03
+              : 1 + Math.sin(t * 3.2) * 0.022 + (playHop > 8 ? 0.06 : 0);
+          const squashX = 2 - squashY;
+
+          const dh = baseH * squashY;
+          const dw = (spr.w / spr.h) * baseH * squashX;
+          const cx = sim.catX * w - sim.parallaxX * 0.35;
+          const by = sim.catY * h - sim.parallaxY * 0.25;
+
+          // Contact shadow OR crisp competitive aquatic water ripples (no kiddie float ring!)
+          if (isSwimming) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.ellipse(
+              cx,
+              by - 10,
+              dw * (0.56 + Math.sin(t * 2.8) * 0.07),
+              14,
+              0,
+              0,
+              Math.PI * 2
+            );
+            ctx.stroke();
+            ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.ellipse(
+              cx,
+              by - 10,
+              dw * (0.76 + Math.cos(t * 2.4) * 0.06),
+              20,
+              0,
+              0,
+              Math.PI * 2
+            );
+            ctx.stroke();
+          } else {
+            const shadowScale = Math.max(0.45, 1 - totalLift / 220);
+            ctx.fillStyle = 'rgba(24, 14, 9, 0.28)';
+            ctx.beginPath();
+            ctx.ellipse(cx, by - 4, dw * 0.38 * shadowScale, 10 * shadowScale, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.save();
+          ctx.translate(cx, by - totalLift);
+          if (diveRot !== 0) {
+            ctx.translate(0, -dh * 0.5);
+            ctx.rotate(diveRot);
+            ctx.scale(diveTuckScale, diveTuckScale);
+            ctx.translate(0, dh * 0.5);
+          } else if (sim.catAction === 'dance') {
+            ctx.rotate(Math.sin(t * 9) * 0.14);
+          } else if (isCatWalking) {
+            ctx.rotate(Math.sin(t * 12) * 0.06);
+          } else if (sim.catAction === 'eat') {
+            ctx.rotate(Math.sin(t * 10) * 0.07);
+          }
+
+          ctx.drawImage(spr.canvas, -dw / 2, -dh, dw, dh);
+          drawCatAccessories(ctx, p.equipped, 0, -dh, dw, dh);
+          ctx.restore();
+
+          // Subtle turquoise water shimmer across lower paws when in PDST pool or Alpha diving well
+          if (isSwimming) {
+            ctx.save();
+            const wg = ctx.createLinearGradient(cx - dw * 0.6, by - 26, cx + dw * 0.6, by + 4);
+            wg.addColorStop(0, 'rgba(56, 189, 248, 0.0)');
+            wg.addColorStop(0.5, 'rgba(56, 189, 248, 0.34)');
+            wg.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
+            ctx.fillStyle = wg;
+            ctx.beginPath();
+            ctx.ellipse(cx, by - 8, dw * 0.52, 13, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // Food bowl when eating!
+          if (sim.catAction === 'eat') {
+            ctx.save();
+            ctx.translate(cx + dw * 0.42, by - 8);
+            ctx.fillStyle = sim.foodColor;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 24, 10, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#fff7ed';
+            ctx.beginPath();
+            ctx.ellipse(0, -4, 19, 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // Sleeping Zzz
+          if (sim.catAction === 'nap' && Math.floor(t * 2) !== Math.floor((t - dt) * 2)) {
+            sim.particles.push({
+              x: sim.catX + 0.04,
+              y: sim.catY - 0.18,
+              vx: 0.02,
+              vy: -0.06,
+              size: 16,
+              color: '#e0e7ff',
+              alpha: 1,
+              life: 0,
+              maxLife: 1.8,
+              kind: 'zzz',
+              rot: 0,
+              vrot: 0,
+            });
+          }
+
+          // Gentle Care Event indicator beside cat
+          if (p.activeEventKind) {
+            const ex = cx + dw * 0.56;
+            const ey = by - dh * 0.65 + Math.sin(t * 4) * 6;
+            ctx.save();
+            ctx.fillStyle = 'rgba(255, 249, 242, 0.94)';
+            ctx.strokeStyle =
+              p.activeEventKind === 'gift' || p.activeEventKind === 'butterfly'
+                ? '#facc15'
+                : '#f43f5e';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(ex, ey, 20, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.font = '20px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const icon =
+              p.activeEventKind === 'cold'
+                ? '🤧'
+                : p.activeEventKind === 'thorn'
+                  ? '🩹'
+                  : p.activeEventKind === 'tummy'
+                    ? '🌿'
+                    : p.activeEventKind === 'muddy'
+                      ? '🛁'
+                      : p.activeEventKind === 'butterfly'
+                        ? '🦋'
+                        : '🎁';
+            ctx.fillText(icon, ex, ey + 1);
+            ctx.restore();
+          }
         },
       });
 
-      actors.sort((a, b) => a.sortY - b.sortY);
-      actors.forEach((a) => a.draw());
-
-      // ARRANGE MODE VISUAL GUIDES (shows draggable dashed boxes on every placed piece!)
-      if (curArrangeMode || (sim.drag && sim.drag.moved)) {
-        sim.propHitboxes.forEach((hb) => {
-          const isThisDrag = Boolean(sim.drag?.slot === hb.slot && sim.drag.moved);
-          if (curArrangeMode || isThisDrag) {
-            drawArrangeRing(ctx, hb, isThisDrag, t);
-          }
+      // 4d. Companion Kit
+      if (p.activeKit && p.activeScene !== 'dive') {
+        const kx = Math.min(0.9, sim.catX + 0.14);
+        const ky = Math.min(0.88, sim.catY + 0.03);
+        drawList.push({
+          y: ky,
+          draw: () => {
+            const spr = getCutoutSprite(BABY_KITTEN_IMG, 260);
+            if (!spr) return;
+            const dh = h * 0.145;
+            const dw = (spr.w / spr.h) * dh;
+            const cx = kx * w - sim.parallaxX * 0.35;
+            const by = ky * h - sim.parallaxY * 0.25;
+            const hop = Math.abs(Math.sin(t * 4.2 + 1)) * 5;
+            ctx.fillStyle = 'rgba(24, 14, 9, 0.22)';
+            ctx.beginPath();
+            ctx.ellipse(cx, by - 2, dw * 0.35, 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.drawImage(spr.canvas, cx - dw / 2, by - dh - hop, dw, dh);
+          },
         });
       }
 
-      // 5. BOUNCING YARN BALL
-      if (sim.yarn.active) {
-        const bx = sim.yarn.x * w;
-        const by = sim.yarn.y * h;
-        const bz = sim.yarn.z;
-        const ballR = Math.max(15, Math.min(22, w * 0.023));
-
-        const sScale = Math.max(0.45, 1 - bz / 200);
-        ctx.fillStyle = 'rgba(38, 22, 12, 0.26)';
-        ctx.beginPath();
-        ctx.ellipse(bx, by + 4, ballR * 1.15 * sScale, ballR * 0.38 * sScale, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = '#f43f5e';
-        ctx.lineWidth = 3.2;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(bx, by - bz);
-        ctx.quadraticCurveTo(bx - sim.yarn.vx * 120, by - bz + 16, bx - sim.yarn.vx * 210, by + 2);
-        ctx.stroke();
-
-        ctx.save();
-        ctx.translate(bx, by - bz - ballR * 0.6);
-        ctx.rotate(sim.yarn.rot);
-        const yGrad = ctx.createRadialGradient(-ballR * 0.3, -ballR * 0.3, 2, 0, 0, ballR);
-        yGrad.addColorStop(0, '#fda4af');
-        yGrad.addColorStop(0.6, '#e11d48');
-        yGrad.addColorStop(1, '#9f1239');
-        ctx.fillStyle = yGrad;
-        ctx.beginPath();
-        ctx.arc(0, 0, ballR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255,228,236,0.55)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, ballR * 0.65, -0.5, 2.2);
-        ctx.stroke();
-        ctx.restore();
+      // 4e. Visiting Guest Clanmates (Den only)
+      if (p.activeScene === 'den') {
+        const guestSpots = [
+          { x: 0.17, y: 0.8 },
+          { x: 0.83, y: 0.8 },
+        ];
+        p.guestCats.slice(0, 2).forEach((gCat, idx) => {
+          const gs = guestSpots[idx];
+          drawList.push({
+            y: gs.y,
+            draw: () => {
+              const gSrc = CAT_PORTRAIT_IMAGES[gCat.id] || BABY_KITTEN_IMG;
+              const spr = getCutoutSprite(gSrc, 320);
+              if (!spr) return;
+              const dh = h * 0.23;
+              const dw = (spr.w / spr.h) * dh;
+              const cx = gs.x * w - sim.parallaxX * 0.3;
+              const by = gs.y * h - sim.parallaxY * 0.2;
+              const bounce =
+                sim.catAction === 'dance' ? Math.abs(Math.sin(t * 8 + idx)) * 18 : Math.sin(t * 2.5 + idx) * 2;
+              ctx.fillStyle = 'rgba(24, 14, 9, 0.22)';
+              ctx.beginPath();
+              ctx.ellipse(cx, by - 3, dw * 0.36, 8, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.drawImage(spr.canvas, cx - dw / 2, by - dh - Math.max(0, bounce), dw, dh);
+            },
+          });
+        });
       }
 
-      // 5B. FLOATING IRIDESCENT STAR BUBBLES
-      sim.bubbles.forEach((b) => {
-        const bx = b.x * w;
-        const by = b.y * h;
-        ctx.save();
-        const grad = ctx.createRadialGradient(
-          bx - b.r * 0.32,
-          by - b.r * 0.32,
-          2,
-          bx,
-          by,
-          b.r
-        );
-        grad.addColorStop(0, 'rgba(255,255,255,0.85)');
-        grad.addColorStop(0.45, `hsla(${b.hue}, 90%, 78%, 0.28)`);
-        grad.addColorStop(0.85, `hsla(${(b.hue + 60) % 360}, 92%, 74%, 0.42)`);
-        grad.addColorStop(1, 'rgba(255,255,255,0.75)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(bx, by, b.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.72)';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-        // Gloss highlight
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
-        ctx.beginPath();
-        ctx.ellipse(bx - b.r * 0.34, by - b.r * 0.34, b.r * 0.22, b.r * 0.12, -0.6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      });
+      drawList.sort((a, b) => a.y - b.y);
+      drawList.forEach((item) => item.draw());
 
-      // 5C. SCURRYING WIND-UP TOY MOUSE
-      if (sim.toyMouse.active) {
-        const mx = sim.toyMouse.x * w;
-        const my = sim.toyMouse.y * h;
-        const dir = sim.toyMouse.vx >= 0 ? 1 : -1;
+      // 5. INTERACTIVE TOYS (Yarn Ball, Wind-Up Mouse, Pool Beach Ball, Feather Wand)
+      if (sim.yarn.active && t < sim.yarn.until) {
+        sim.yarn.vy += 0.72 * dt;
+        sim.yarn.x += sim.yarn.vx * dt;
+        sim.yarn.y += sim.yarn.vy * dt;
+        sim.yarn.rot += sim.yarn.vx * 14 * dt;
+        if (sim.yarn.y > 0.84) {
+          sim.yarn.y = 0.84;
+          sim.yarn.vy = -Math.abs(sim.yarn.vy) * 0.68;
+          sim.yarn.vx *= 0.94;
+        }
+        if (sim.yarn.x < 0.12 || sim.yarn.x > 0.88) sim.yarn.vx *= -0.88;
+        ctx.save();
+        ctx.translate(sim.yarn.x * w, sim.yarn.y * h);
+        ctx.rotate(sim.yarn.rot);
+        ctx.fillStyle = '#ec4899';
+        ctx.beginPath();
+        ctx.arc(0, 0, 17, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fbcfe8';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(-4, -3, 12, -0.4, 2.2);
+        ctx.moveTo(-12, 6);
+        ctx.quadraticCurveTo(0, -6, 12, 4);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        sim.yarn.active = false;
+      }
+
+      if (sim.mouse.active) {
+        const mx = sim.mouse.x * w;
+        const my = sim.mouse.y * h;
         ctx.save();
         ctx.translate(mx, my);
-        // Shadow
-        ctx.fillStyle = 'rgba(38, 22, 12, 0.25)';
+        ctx.scale(sim.mouse.dir, 1);
+        ctx.fillStyle = 'rgba(24,14,9,0.22)';
         ctx.beginPath();
-        ctx.ellipse(0, 6, 22, 6, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 8, 18, 5, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.scale(dir, 1);
-        // Curled wire tail
-        ctx.strokeStyle = '#f472b6';
-        ctx.lineWidth = 2.5;
+        ctx.fillStyle = '#9ca3af';
         ctx.beginPath();
-        ctx.moveTo(-18, 0);
-        ctx.quadraticCurveTo(-30, -8 + Math.sin(t * 18) * 4, -36, 2);
-        ctx.stroke();
-        // Spinning golden wind-up key on back
-        ctx.save();
-        ctx.translate(-2, -14);
-        ctx.rotate(Math.sin(t * 16) * 0.35);
-        ctx.fillStyle = '#fbbf24';
-        ctx.strokeStyle = '#b45309';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.ellipse(-5, -4, 5, 4, 0, 0, Math.PI * 2);
-        ctx.ellipse(5, -4, 5, 4, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-        // Plush mouse body
-        ctx.fillStyle = '#94a3b8';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 19, 12, 0, 0, Math.PI * 2);
-        ctx.fill();
-        // Cute pink ear & nose
-        ctx.fillStyle = '#cbd5e1';
-        ctx.beginPath();
-        ctx.arc(8, -10, 6, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, 18, 11, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#f9a8d4';
         ctx.beginPath();
-        ctx.arc(8, -10, 3.2, 0, Math.PI * 2);
+        ctx.arc(10, -8, 6, 0, Math.PI * 2);
         ctx.fill();
+        ctx.fillStyle = '#1f2937';
         ctx.beginPath();
-        ctx.arc(19, 0, 3.2, 0, Math.PI * 2);
+        ctx.arc(13, -2, 2.2, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#0f172a';
-        ctx.beginPath();
-        ctx.arc(13, -3, 2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // 5D. AMBIENT CATCHABLE GOLDEN FIREFLY (Den & Blossom Park only)
-      if ((curScene === 'den' || curScene === 'park') && sim.goldenFirefly.active) {
-        const fx = sim.goldenFirefly.x * w;
-        const fy = (sim.goldenFirefly.y + Math.sin(t * 3.2 + sim.goldenFirefly.phase) * 0.04) * h;
-        const pulse = 0.75 + 0.25 * Math.sin(t * 8);
-        ctx.save();
-        const fGlow = ctx.createRadialGradient(fx, fy, 2, fx, fy, 26 * pulse);
-        fGlow.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
-        fGlow.addColorStop(0.5, 'rgba(250, 204, 21, 0.45)');
-        fGlow.addColorStop(1, 'rgba(250, 204, 21, 0)');
-        ctx.fillStyle = fGlow;
-        ctx.beginPath();
-        ctx.arc(fx, fy, 26 * pulse, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        drawFourPointStar(ctx, fx, fy, 8 * pulse);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // 5E. SPECIAL EVENT VISUALS RIGHT IN THE DEN (MOSS GIFT PARCEL / LUNA MOTH — Den only)
-      if (isInDen && curEventKind === 'gift') {
-        const gx = w * 0.52;
-        const gy = h * 0.85;
-        const bob = Math.sin(t * 4) * 3;
-        ctx.save();
-        ctx.translate(gx, gy + bob);
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.32)';
-        ctx.beginPath();
-        ctx.arc(0, -14, 34, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#4ade80';
-        ctx.strokeStyle = '#15803d';
+        // Spinning brass wind-up key
+        ctx.strokeStyle = '#eab308';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.roundRect(-22, -28, 44, 30, 8);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#f43f5e';
-        ctx.fillRect(-5, -28, 10, 30);
-        ctx.fillRect(-22, -17, 44, 8);
-        ctx.font = '18px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('🎀', 0, -24);
-        ctx.restore();
-      } else if (isInDen && curEventKind === 'butterfly') {
-        const bx = w * (0.5 + Math.sin(t * 1.4) * 0.16);
-        const by = h * (0.45 + Math.cos(t * 2.1) * 0.08);
-        const flap = Math.abs(Math.cos(t * 9.5)) * 16 + 5;
-        ctx.save();
-        ctx.translate(bx, by);
-        const mGlow = ctx.createRadialGradient(0, 0, 2, 0, 0, 32);
-        mGlow.addColorStop(0, 'rgba(167, 243, 208, 0.72)');
-        mGlow.addColorStop(1, 'rgba(167, 243, 208, 0)');
-        ctx.fillStyle = mGlow;
-        ctx.beginPath();
-        ctx.arc(0, 0, 32, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#6ee7b7';
-        ctx.strokeStyle = '#059669';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.ellipse(-flap * 0.65, -2, flap, 10, -0.28, 0, Math.PI * 2);
-        ctx.ellipse(flap * 0.65, -2, flap, 10, 0.28, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.moveTo(-4, -10);
+        ctx.lineTo(-4, -19);
+        ctx.ellipse(-4, -21, 7 * Math.abs(Math.cos(t * 14)), 4, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
-      // 5F. LIVE INTERACTIVE FEATHER TEASER WAND
-      if (curWandMode) {
-        const wx = (sim.wand.active ? sim.wand.x : 0.62) * w;
-        const wy = (sim.wand.active ? sim.wand.y : 0.48) * h;
-        const sway = Math.sin(t * 8) * 8;
+      // ALPHA DIVING LIVE FINA 3-JUDGE SCORECARD HUD
+      if (p.activeScene === 'dive' && sim.diveScorecard && t < sim.diveScorecard.until) {
+        const sc = sim.diveScorecard;
+        const cardW = Math.min(315, w - 32);
+        const cardH = 88;
+        const cardX = w - cardW - 20;
+        const cardY = 82;
         ctx.save();
-        // Wooden wand stick extending to upper-right corner
-        ctx.strokeStyle = '#a16207';
-        ctx.lineWidth = 5;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(wx + 120, wy - 110);
-        ctx.lineTo(wx + 8, wy - 28);
-        ctx.stroke();
-        // Shimmering elastic string
-        ctx.strokeStyle = '#fde047';
+        ctx.fillStyle = 'rgba(15, 29, 48, 0.92)';
+        ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(wx + 8, wy - 28);
-        ctx.quadraticCurveTo(wx + sway * 0.5, wy - 12, wx + sway, wy + 12);
+        ctx.roundRect(cardX, cardY, cardW, cardH, 16);
+        ctx.fill();
         ctx.stroke();
-        // Colorful fluffy feathers + bell at the tip
-        const fx = wx + sway;
-        const fy = wy + 14;
-        ctx.fillStyle = '#f472b6';
-        ctx.beginPath();
-        ctx.ellipse(fx - 7, fy + 6, 13, 6, 0.55, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#38bdf8';
-        ctx.beginPath();
-        ctx.ellipse(fx + 8, fy + 5, 13, 6, -0.45, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#facc15';
-        ctx.beginPath();
-        ctx.arc(fx, fy - 2, 5.5, 0, Math.PI * 2);
-        ctx.fill();
+
+        ctx.fillStyle = '#7dd3fc';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('ALPHA DIVING · OFFICIAL FINA SCOREBOARD', cardX + 14, cardY + 20);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillText(`${sc.spec.code} · ${sc.spec.name}`, cardX + 14, cardY + 41);
+
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '600 12px sans-serif';
+        ctx.fillText(
+          `DD ${sc.spec.dd.toFixed(1)}  ·  Judges: ${sc.judges.map((j) => j.toFixed(1)).join('  ')}`,
+          cardX + 14,
+          cardY + 62
+        );
+
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(`${sc.total.toFixed(2)} pts`, cardX + cardW - 14, cardY + 75);
         ctx.restore();
       }
 
-      // 6. AMBIENT MOTES (adapts to Den Hollow OR Blossom Park / Bubble Spa!)
-      sim.motes.forEach((m) => {
-        m.x += m.vx * dt;
-        m.y += m.vy * dt;
-        if (m.y > 1.04) {
-          m.y = -0.04;
-          m.x = Math.random();
-        }
-        if (m.x < -0.04) m.x = 1.04;
-        if (m.x > 1.04) m.x = -0.04;
-
-        const mx = m.x * w + Math.sin(t * 1.2 + m.phase) * 10;
-        const my = m.y * h;
-        const alpha = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(t * 2 + m.phase));
+      // PDST SWIM TEAM LIVE DIGITAL PACE CLOCK / SPLIT CARD
+      if (p.activeScene === 'swim' && sim.pdstSplitCard && t < sim.pdstSplitCard.until) {
+        const sp = sim.pdstSplitCard;
+        const cardW = Math.min(280, w - 32);
+        const cardH = 74;
+        const cardX = w - cardW - 20;
+        const cardY = 82;
         ctx.save();
-        if (curScene === 'park' || (curScene === 'den' && curThemeId === 'blossom_den')) {
-          ctx.fillStyle = `rgba(255, 198, 222, ${alpha + 0.25})`;
-          ctx.translate(mx, my);
-          ctx.rotate(t + m.phase);
+        ctx.fillStyle = 'rgba(14, 24, 52, 0.92)';
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(cardX, cardY, cardW, cardH, 16);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#fca5a5';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`PDST SWIM TEAM · ${sp.stroke} SPLIT`, cardX + 14, cardY + 21);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillText(sp.label, cardX + 14, cardY + 43);
+
+        ctx.fillStyle = '#4ade80';
+        ctx.font = 'bold 20px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(sp.split, cardX + cardW - 14, cardY + 56);
+        ctx.restore();
+      }
+
+      // Feather Wand cursor
+      if (p.activeScene === 'den' && p.featherWandMode) {
+        sim.wandTipX += (sim.wandX - sim.wandTipX) * Math.min(1, dt * 11);
+        sim.wandTipY += (sim.wandY + 0.09 - sim.wandTipY) * Math.min(1, dt * 11);
+        const hx = sim.wandX * w;
+        const hy = sim.wandY * h;
+        const tx = sim.wandTipX * w;
+        const ty = sim.wandTipY * h;
+        ctx.save();
+        ctx.strokeStyle = '#92400e';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(hx + 75, hy + 80);
+        ctx.lineTo(hx, hy);
+        ctx.stroke();
+        ctx.strokeStyle = '#f472b6';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(hx, hy);
+        ctx.quadraticCurveTo((hx + tx) / 2, (hy + ty) / 2 + 18, tx, ty);
+        ctx.stroke();
+        // Colorful feathers
+        ['#ec4899', '#facc15', '#38bdf8'].forEach((col, i) => {
+          ctx.save();
+          ctx.translate(tx, ty);
+          ctx.rotate(-0.4 + i * 0.4 + Math.sin(t * 10 + i) * 0.2);
+          ctx.fillStyle = col;
           ctx.beginPath();
-          ctx.ellipse(0, 0, m.size * 1.25, m.size * 0.6, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, 14, 6, 15, 0, 0, Math.PI * 2);
           ctx.fill();
-        } else if (curScene === 'spa') {
-          ctx.strokeStyle = `rgba(255, 255, 255, ${alpha + 0.3})`;
-          ctx.fillStyle = `rgba(186, 230, 253, ${alpha * 0.45})`;
-          ctx.lineWidth = 1.2;
+          ctx.restore();
+        });
+        ctx.restore();
+      }
+
+      // 6. POPPABLE RAINBOW BUBBLES
+      for (let i = sim.bubbles.length - 1; i >= 0; i--) {
+        const b = sim.bubbles[i];
+        b.wobble += dt * 3;
+        b.x += (b.vx + Math.sin(b.wobble) * 0.015) * dt;
+        b.y += b.vy * dt;
+        if (b.y < -0.06) {
+          if (p.activeScene === 'swim' || p.activeScene === 'spa') {
+            b.y = 0.92;
+            b.x = 0.16 + Math.random() * 0.68;
+          } else {
+            sim.bubbles.splice(i, 1);
+            continue;
+          }
+        }
+        const bx = b.x * w;
+        const by = b.y * h;
+        ctx.save();
+        const bg = ctx.createRadialGradient(bx - b.r * 0.3, by - b.r * 0.3, 2, bx, by, b.r);
+        bg.addColorStop(0, 'rgba(255,255,255,0.85)');
+        bg.addColorStop(0.55, `hsla(${b.hue}, 85%, 78%, 0.24)`);
+        bg.addColorStop(1, `hsla(${(b.hue + 60) % 360}, 90%, 72%, 0.58)`);
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.arc(bx, by, b.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 7. AMBIENT STARCLAN FIREFLIES (Den / Park) OR SAKURA PETALS (Walk / Blossom)
+      if (p.activeScene === 'den' || p.activeScene === 'park') {
+        for (const ff of sim.fireflies) {
+          ff.phase += dt * ff.speed;
+          const fx = (ff.x + Math.sin(ff.phase) * 0.03) * w;
+          const fy = (ff.y + Math.cos(ff.phase * 1.3) * 0.025) * h;
+          const glow = 0.45 + 0.55 * Math.sin(ff.phase * 2.4);
+          const fg = ctx.createRadialGradient(fx, fy, 1, fx, fy, ff.r * 3.2);
+          fg.addColorStop(0, `rgba(254, 249, 195, ${glow})`);
+          fg.addColorStop(1, 'rgba(254, 249, 195, 0)');
+          ctx.fillStyle = fg;
           ctx.beginPath();
-          ctx.arc(mx, my, m.size * 1.3, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        } else if (curScene === 'den' && curThemeId === 'starclan_den') {
-          ctx.fillStyle = `rgba(232, 220, 255, ${alpha + 0.25})`;
-          drawFourPointStar(ctx, mx, my, m.size * 0.9);
-          ctx.fill();
-        } else {
-          ctx.fillStyle = `rgba(255, 245, 200, ${alpha})`;
-          ctx.beginPath();
-          ctx.arc(mx, my, m.size * 0.65, 0, Math.PI * 2);
+          ctx.arc(fx, fy, ff.r * 3.2, 0, Math.PI * 2);
           ctx.fill();
         }
-        ctx.restore();
-      });
+      }
 
-      // 7. HEARTS, SPARKLES, MUSICAL NOTES, RIPPLES & ZZZ
-      for (let i = sim.effects.length - 1; i >= 0; i--) {
-        const fx = sim.effects[i];
-        fx.life += dt;
-        if (fx.life >= fx.maxLife) {
-          sim.effects.splice(i, 1);
+      if (
+        (p.activeScene === 'walk' || p.activeScene === 'park' || p.themeId === 'blossom_den') &&
+        Math.random() < 0.14
+      ) {
+        sim.particles.push({
+          x: Math.random(),
+          y: -0.02,
+          vx: 0.03 + Math.random() * 0.03,
+          vy: 0.06 + Math.random() * 0.04,
+          size: 7 + Math.random() * 5,
+          color: Math.random() > 0.4 ? '#fbcfe8' : '#f9a8d4',
+          alpha: 0.9,
+          life: 0,
+          maxLife: 5.5,
+          kind: 'petal',
+          rot: Math.random() * 6,
+          vrot: (Math.random() - 0.5) * 3,
+        });
+      }
+
+      // 8. ARRANGE MODE HANDLES
+      if (p.activeScene === 'den' && p.arrangeMode) {
+        const allSlots: CatHouseSlot[] = ['tower', 'bed', 'plant', 'rug', 'lights', 'toy'];
+        for (const slot of allSlots) {
+          if (!p.placedDecor[slot]) continue;
+          const pos =
+            sim.dragSlot === slot
+              ? { x: sim.dragX, y: sim.dragY }
+              : p.decorPositions[slot] || DEFAULT_DECOR_POSITIONS[slot];
+          const hx = pos.x * w;
+          const hy = pos.y * h - (slot === 'rug' || slot === 'lights' ? 0 : 48);
+          ctx.save();
+          ctx.strokeStyle = sim.dragSlot === slot ? '#facc15' : '#ffffff';
+          ctx.lineWidth = 3;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.arc(hx, hy, 26 + Math.sin(t * 5) * 3, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = 'rgba(41, 33, 48, 0.85)';
+          ctx.beginPath();
+          ctx.arc(hx, hy, 13, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fde047';
+          ctx.font = 'bold 13px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('✥', hx, hy + 1);
+          ctx.restore();
+        }
+      }
+
+      // 9. PARTICLES (Hearts, Sparkles, Water Drops, Zzz, Petals)
+      for (let i = sim.particles.length - 1; i >= 0; i--) {
+        const pt = sim.particles[i];
+        pt.life += dt;
+        if (pt.life >= pt.maxLife) {
+          sim.particles.splice(i, 1);
           continue;
         }
-        fx.x += fx.vx * dt;
-        fx.y += fx.vy * dt;
-        fx.vx *= 0.96;
-        const progress = fx.life / fx.maxLife;
-        const alpha = progress < 0.2 ? progress / 0.2 : 1 - (progress - 0.2) / 0.8;
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        if (pt.kind === 'drop' || pt.kind === 'crumb') pt.vy += 0.45 * dt;
+        pt.rot += pt.vrot * dt;
+        const fade = Math.max(0, 1 - pt.life / pt.maxLife);
 
         ctx.save();
-        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-        ctx.translate(fx.x, fx.y);
-        ctx.rotate(fx.rot);
-        if (fx.kind === 'ripple') {
-          ctx.strokeStyle = fx.color;
-          ctx.lineWidth = 2.5;
+        ctx.globalAlpha = pt.alpha * fade;
+        ctx.translate(pt.x * w, pt.y * h);
+        ctx.rotate(pt.rot);
+        if (pt.kind === 'heart') {
+          ctx.fillStyle = pt.color;
+          const s = pt.size * 0.55;
           ctx.beginPath();
-          ctx.ellipse(0, 0, 12 + progress * 32, 5 + progress * 12, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        } else if (fx.kind === 'heart') {
-          ctx.fillStyle = fx.color;
-          drawHeartShape(ctx, 0, 0, fx.size);
+          ctx.moveTo(0, s);
+          ctx.bezierCurveTo(-s * 1.4, 0, -s * 1.1, -s * 1.2, 0, -s * 0.35);
+          ctx.bezierCurveTo(s * 1.1, -s * 1.2, s * 1.4, 0, 0, s);
           ctx.fill();
-        } else if (fx.kind === 'sparkle') {
-          ctx.fillStyle = fx.color;
-          drawFourPointStar(ctx, 0, 0, fx.size);
+        } else if (pt.kind === 'sparkle') {
+          ctx.fillStyle = pt.color;
+          const s = pt.size * 0.6;
+          ctx.beginPath();
+          ctx.moveTo(0, -s);
+          ctx.lineTo(s * 0.3, -s * 0.3);
+          ctx.lineTo(s, 0);
+          ctx.lineTo(s * 0.3, s * 0.3);
+          ctx.lineTo(0, s);
+          ctx.lineTo(-s * 0.3, s * 0.3);
+          ctx.lineTo(-s, 0);
+          ctx.lineTo(-s * 0.3, -s * 0.3);
+          ctx.closePath();
           ctx.fill();
-        } else if (fx.kind === 'note') {
-          ctx.font = `700 ${Math.round(fx.size * 1.6)}px ui-rounded, system-ui, sans-serif`;
-          ctx.fillStyle = fx.color;
-          ctx.fillText(i % 2 === 0 ? '♪' : '♫', 0, 0);
-        } else if (fx.kind === 'zzz') {
-          ctx.font = `700 ${Math.round(fx.size)}px ui-rounded, system-ui, sans-serif`;
-          ctx.fillStyle = fx.color;
+        } else if (pt.kind === 'zzz') {
+          ctx.fillStyle = pt.color;
+          ctx.font = `bold ${Math.round(pt.size)}px sans-serif`;
           ctx.fillText('Z', 0, 0);
+        } else if (pt.kind === 'petal') {
+          ctx.fillStyle = pt.color;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, pt.size * 0.65, pt.size * 0.35, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = pt.color;
+          ctx.beginPath();
+          ctx.arc(0, 0, pt.size * 0.45, 0, Math.PI * 2);
+          ctx.fill();
         }
         ctx.restore();
       }
@@ -2888,22 +2159,25 @@ export function CatHouse3DCanvas({
       ctx.restore();
     };
 
-    rafId = window.requestAnimationFrame(frame);
+    rafId = requestAnimationFrame(drawFrame);
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      cancelAnimationFrame(rafId);
       ro.disconnect();
       canvas.removeEventListener('pointerdown', onPointerDown);
-      canvas.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      onCanvasReady?.(null);
     };
-  }, []);
+  }, [onCanvasReady]);
 
   return (
     <canvas
       ref={canvasRef}
-      className={`block h-full w-full select-none touch-none ${
-        arrangeMode ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+      aria-label="Interactive Pixar Clan Den and Outings stage"
+      className={`h-full w-full touch-none select-none ${
+        arrangeMode ? 'cursor-grab active:cursor-grabbing' : featherWandMode ? 'cursor-none' : 'cursor-pointer'
       }`}
     />
   );

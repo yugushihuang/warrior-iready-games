@@ -21,7 +21,6 @@ const POTION_STYLE: Record<PotionColor, { bg: string; shine: string; label: stri
 };
 
 const TUBE_CAP = 4;
-const SILENT_ROUND_MS = 60_000;
 
 // Guaranteed-solvable crisp 4-color + 2-empty-tube Water Sort puzzles!
 const PUZZLE_PRESETS: PotionColor[][][] = [
@@ -72,10 +71,17 @@ export function BerryCakeBakeryGame({
   const [status, setStatus] = useState<'playing' | 'won'>('playing');
 
   const finishedRef = useRef(false);
-  const solvedCountRef = useRef(0);
+  const finishTimerRef = useRef<number | null>(null);
 
   const solvedCount = tubes.filter(isTubeSolved).length;
-  solvedCountRef.current = solvedCount;
+
+  useEffect(() => {
+    return () => {
+      if (finishTimerRef.current !== null) {
+        window.clearTimeout(finishTimerRef.current);
+      }
+    };
+  }, []);
 
   const finishRound = useCallback(
     (solved: number) => {
@@ -84,17 +90,10 @@ export function BerryCakeBakeryGame({
       setStatus('won');
       playBattleSfx('victory');
       const stars = solved >= 4 ? 3 : solved >= 2 ? 2 : 1;
-      window.setTimeout(() => onGoalReached(stars), 850);
+      finishTimerRef.current = window.setTimeout(() => onGoalReached(stars), 850);
     },
     [onGoalReached]
   );
-
-  // Silent 60s background pacing
-  useEffect(() => {
-    if (status !== 'playing') return;
-    const id = window.setTimeout(() => finishRound(solvedCountRef.current), SILENT_ROUND_MS);
-    return () => window.clearTimeout(id);
-  }, [status, finishRound]);
 
   const handleTubeTap = (idx: number) => {
     if (finishedRef.current) return;
@@ -169,6 +168,10 @@ export function BerryCakeBakeryGame({
   };
 
   const handleReset = () => {
+    if (finishTimerRef.current !== null) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
+    }
     finishedRef.current = false;
     const nextIdx = (presetIdx + 1) % PUZZLE_PRESETS.length;
     setPresetIdx(nextIdx);

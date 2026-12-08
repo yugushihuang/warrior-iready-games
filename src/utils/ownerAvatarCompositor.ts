@@ -4,6 +4,8 @@ import girlCardiganPlaidImg from '../assets/images/owner_girl_cardigan_plaid_179
 import girlHoodieOverallsImg from '../assets/images/owner_girl_hoodie_overalls_1796661193432.jpg';
 import girlStripeBlackFlareImg from '../assets/images/owner_girl_stripe_blackflare_1796661190144.jpg';
 import girlWhiteFlareImg from '../assets/images/owner_girl_white_flare_1796661187635.jpg';
+import jessicaAiPortraitImg from '../assets/images/jessica_ai_portrait_1796759613795.jpg';
+import jessicaSalonBustImg from '../assets/images/jessica_salon_bust_1796759612454.jpg';
 import {
   OwnerAccessoryId,
   OwnerBottomId,
@@ -13,6 +15,9 @@ import {
   OwnerSkinToneId,
   OwnerTopId,
 } from '../data/ownerAvatarData';
+
+export const DEFAULT_JESSICA_REAL_PHOTO = jessicaAiPortraitImg;
+export const DEFAULT_JESSICA_SALON_PHOTO = jessicaSalonBustImg;
 
 export type OwnerVisualSpec = Pick<
   OwnerProfile,
@@ -572,9 +577,10 @@ function drawCanvasExtras(
 }
 
 export async function composeOwnerAvatar(
-  spec: OwnerVisualSpec
+  spec: OwnerVisualSpec,
+  realFacePhotoUrl: string = DEFAULT_JESSICA_REAL_PHOTO
 ): Promise<{ fullUrl: string; portraitUrl: string }> {
-  const cacheKey = `${spec.hairStyle}|${spec.hairColor}|${spec.skinTone}|${spec.topId}|${spec.bottomId}|${spec.accessoryId}`;
+  const cacheKey = `${spec.hairStyle}|${spec.hairColor}|${spec.skinTone}|${spec.topId}|${spec.bottomId}|${spec.accessoryId}|${realFacePhotoUrl.slice(-36)}`;
   const cached = composedResultCache.get(cacheKey);
   if (cached) return cached;
 
@@ -715,6 +721,7 @@ export async function composeOwnerAvatar(
   applyClothingRegionTint(finalImg.data, spec.topId, spec.bottomId);
   applyHairAndSkinGrading(finalImg.data, spec.hairColor, spec.skinTone);
   ctx.putImageData(finalImg, 0, 0);
+  void realFacePhotoUrl;
 
   // Draw Hair Accessories & subtle outfit emblems directly onto the canvas
   drawCanvasExtras(ctx, spec.accessoryId, spec.topId, spec.bottomId);

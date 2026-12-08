@@ -1,47 +1,68 @@
 import { useEffect, useState } from 'react';
+import { REAL_JESSICA_STAND_IMG } from '../data/catHouseData';
 import { OwnerProfile } from '../data/ownerAvatarData';
 import {
   composeOwnerAvatar,
+  DEFAULT_JESSICA_REAL_PHOTO,
   getFallbackOwnerArtUrl,
 } from '../utils/ownerAvatarCompositor';
 
 interface OwnerAvatarProps {
   profile: Pick<
     OwnerProfile,
-    'name' | 'hairStyle' | 'hairColor' | 'skinTone' | 'topId' | 'bottomId' | 'accessoryId'
+    | 'name'
+    | 'hairStyle'
+    | 'hairColor'
+    | 'skinTone'
+    | 'topId'
+    | 'bottomId'
+    | 'accessoryId'
+    | 'customPhotoUrl'
   >;
   variant?: 'portrait' | 'full';
   className?: string;
 }
 
 /**
- * Renders the warm, realistic colored-pencil children's-book illustration of Jessica
- * (or the player's customized character), dynamically compositing hairstyles, hair colors,
- * skin tones, tops (Basic White/Black Tees, Cardigans, Hoodies, Sweaters), bottoms
- * (Classic Denim Flare Pants, Black Flare Pants, Wide-Leg, Pleated Skirts, Overalls),
- * and hair accessories with transparent backgrounds in both portrait and full-body views!
+ * Displays Jessica's real photo in circular portraits, our Pixar-3D feature-film Jessica
+ * render for her signature classic look, and seamless composited Boutique outfits!
  */
 export function OwnerAvatar({
   profile,
   variant = 'portrait',
   className = 'h-full w-full',
 }: OwnerAvatarProps) {
-  const fallbackUrl = getFallbackOwnerArtUrl(profile);
+  const realPhotoSrc = profile.customPhotoUrl || DEFAULT_JESSICA_REAL_PHOTO;
+  const isClassicPixarLook =
+    profile.topId === 'white_tee' &&
+    profile.bottomId === 'denim_flare' &&
+    profile.hairStyle === 'bob_bangs' &&
+    profile.hairColor === 'espresso' &&
+    profile.accessoryId === 'none' &&
+    (profile.skinTone === 'porcelain' || profile.skinTone === 'warm_ivory');
+
+  const fallbackUrl = isClassicPixarLook
+    ? REAL_JESSICA_STAND_IMG
+    : getFallbackOwnerArtUrl(profile);
   const [rendered, setRendered] = useState<{
     fullUrl: string;
     portraitUrl: string;
   } | null>(null);
 
   useEffect(() => {
+    if (variant === 'portrait' || isClassicPixarLook) return;
     let active = true;
-    composeOwnerAvatar({
-      hairStyle: profile.hairStyle,
-      hairColor: profile.hairColor,
-      skinTone: profile.skinTone,
-      topId: profile.topId,
-      bottomId: profile.bottomId,
-      accessoryId: profile.accessoryId,
-    })
+    composeOwnerAvatar(
+      {
+        hairStyle: profile.hairStyle,
+        hairColor: profile.hairColor,
+        skinTone: profile.skinTone,
+        topId: profile.topId,
+        bottomId: profile.bottomId,
+        accessoryId: profile.accessoryId,
+      },
+      realPhotoSrc
+    )
       .then((res) => {
         if (active) setRendered(res);
       })
@@ -53,6 +74,9 @@ export function OwnerAvatar({
       active = false;
     };
   }, [
+    variant,
+    isClassicPixarLook,
+    realPhotoSrc,
     profile.hairStyle,
     profile.hairColor,
     profile.skinTone,
@@ -62,22 +86,24 @@ export function OwnerAvatar({
   ]);
 
   if (variant === 'portrait') {
-    if (rendered) {
-      return (
-        <img
-          src={rendered.portraitUrl}
-          alt={`${profile.name}'s portrait`}
-          draggable={false}
-          className={`${className} object-cover object-top select-none`}
-        />
-      );
-    }
     return (
       <img
-        src={fallbackUrl}
-        alt={`${profile.name}'s portrait`}
+        src={realPhotoSrc}
+        alt={`${profile.name}`}
+        referrerPolicy="no-referrer"
         draggable={false}
-        className={`${className} object-cover object-[50%_12%] scale-[1.35] select-none`}
+        className={`${className} object-cover object-[50%_36%] select-none`}
+      />
+    );
+  }
+
+  if (isClassicPixarLook) {
+    return (
+      <img
+        src={REAL_JESSICA_STAND_IMG}
+        alt={`${profile.name} standing`}
+        draggable={false}
+        className={`${className} object-contain object-bottom mix-blend-multiply drop-shadow-[0_6px_12px_rgba(41,33,48,0.12)] select-none`}
       />
     );
   }

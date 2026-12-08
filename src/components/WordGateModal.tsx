@@ -18,6 +18,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import {
   ACCESSORIES,
+  ALL_GATE_WORDS,
   AdventureLevel,
   AdventureProgress,
   AdventureWord,
@@ -26,6 +27,7 @@ import {
 } from '../data/adventureData';
 import { ChallengeRankInfo } from '../data/ireadyReadingBank';
 import {
+  ALL_IREADY_SKILL_QUESTIONS,
   IReadySkillQuestion,
   pickFreshGateSkills,
 } from '../data/ireadySkillBank';
@@ -119,10 +121,10 @@ function tokenMatchesTarget(rawToken: string, targetWord: string): boolean {
 type GateStage = 'memorize' | 'quiz' | 'celebrate';
 
 type QuizStep =
-  | { uid: string; isRetry?: boolean; kind: 'meaning'; word: AdventureWord; options: string[] }
-  | { uid: string; isRetry?: boolean; kind: 'spell'; word: AdventureWord }
-  | { uid: string; isRetry?: boolean; kind: 'cloze'; word: AdventureWord; options: string[] }
-  | { uid: string; isRetry?: boolean; kind: 'skill'; skill: IReadySkillQuestion; options: string[] };
+  | { uid: string; isReplacement?: boolean; kind: 'meaning'; word: AdventureWord; options: string[] }
+  | { uid: string; isReplacement?: boolean; kind: 'spell'; word: AdventureWord }
+  | { uid: string; isReplacement?: boolean; kind: 'cloze'; word: AdventureWord; options: string[] }
+  | { uid: string; isReplacement?: boolean; kind: 'skill'; skill: IReadySkillQuestion; options: string[] };
 
 function buildInitialQuizSteps(
   words: AdventureWord[],
@@ -170,39 +172,64 @@ function buildInitialQuizSteps(
   ];
 }
 
-function makeComebackCopy(step: QuizStep): QuizStep {
-  if (step.kind === 'meaning') {
+function buildReplacementQuizStep(
+  failedStep: QuizStep,
+  usedWordIds: Set<string>,
+  usedSkillIds: Set<string>,
+  uid: string
+): QuizStep {
+  if (failedStep.kind === 'skill') {
+    const freshSkills = ALL_IREADY_SKILL_QUESTIONS.filter(
+      (s) => !usedSkillIds.has(s.id) && s.id !== failedStep.skill.id
+    );
+    const pool =
+      freshSkills.length > 0
+        ? freshSkills
+        : ALL_IREADY_SKILL_QUESTIONS.filter((s) => s.id !== failedStep.skill.id);
+    const nextSkill = pool[Math.floor(Math.random() * pool.length)] || failedStep.skill;
+    usedSkillIds.add(nextSkill.id);
     return {
-      uid: `${step.uid}-retry`,
-      isRetry: true,
-      kind: 'meaning',
-      word: step.word,
-      options: shuffle([step.word.kidDef, ...step.word.distractorDefs]),
-    };
-  }
-  if (step.kind === 'cloze') {
-    return {
-      uid: `${step.uid}-retry`,
-      isRetry: true,
-      kind: 'cloze',
-      word: step.word,
-      options: shuffle([step.word.word, ...step.word.distractorWords]),
-    };
-  }
-  if (step.kind === 'skill') {
-    return {
-      uid: `${step.uid}-retry`,
-      isRetry: true,
+      uid,
+      isReplacement: true,
       kind: 'skill',
-      skill: step.skill,
-      options: shuffle([step.skill.correctAnswer, ...step.skill.distractors]),
+      skill: nextSkill,
+      options: shuffle([nextSkill.correctAnswer, ...nextSkill.distractors]),
+    };
+  }
+
+  const freshWords = ALL_GATE_WORDS.filter(
+    (w) => !usedWordIds.has(w.id) && w.id !== failedStep.word.id
+  );
+  const pool =
+    freshWords.length > 0
+      ? freshWords
+      : ALL_GATE_WORDS.filter((w) => w.id !== failedStep.word.id);
+  const nextWord = pool[Math.floor(Math.random() * pool.length)] || failedStep.word;
+  usedWordIds.add(nextWord.id);
+
+  if (failedStep.kind === 'meaning') {
+    return {
+      uid,
+      isReplacement: true,
+      kind: 'meaning',
+      word: nextWord,
+      options: shuffle([nextWord.kidDef, ...nextWord.distractorDefs]),
+    };
+  }
+  if (failedStep.kind === 'cloze') {
+    return {
+      uid,
+      isReplacement: true,
+      kind: 'cloze',
+      word: nextWord,
+      options: shuffle([nextWord.word, ...nextWord.distractorWords]),
     };
   }
   return {
-    uid: `${step.uid}-retry`,
-    isRetry: true,
+    uid,
+    isReplacement: true,
     kind: 'spell',
-    word: step.word,
+    word: nextWord,
   };
 }
 
@@ -237,11 +264,15 @@ export function WordGateModal({
     pickFreshGateSkills(level.id, answeredSkillIds, 4)
   );
 
-  // Dynamic quiz queue — missed questions get added at the end as a Comeback Mastery check!
+  // Dynamic quiz queue — 2 wrong tries locks the question and adds a brand-new replacement question!
   const [quizQueue, setQuizQueue] = useState<QuizStep[]>(() =>
     buildInitialQuizSteps(words, skills)
   );
-  const queuedRetryUidsRef = useRef<Set<string>>(new Set());
+  const usedWordIdsRef = useRef<Set<string>>(new Set(words.map((w) => w.id)));
+  const usedSkillIdsRef = useRef<Set<string>>(new Set(skills.map((s) => s.id)));
+  const solvedWordIdsRef = useRef<Set<string>>(new Set());
+  const solvedSkillIdsRef = useRef<Set<string>>(new Set());
+  const replacementNonceRef = useRef(0);
 
   const [stage, setStage] = useState<GateStage>('memorize');
 
@@ -251,10 +282,13 @@ export function WordGateModal({
   const [studyUnlocked, setStudyUnlocked] = useState(false);
   const [studyWrongTap, setStudyWrongTap] = useState<string | null>(null);
 
-  // Stage 2: Engaged, anti-spam quiz trial
+  // Stage 2: Engaged, anti-spam quiz trial (strict 2-strike rule)
   const [quizIdx, setQuizIdx] = useState(0);
   const [firstTryOnCurrent, setFirstTryOnCurrent] = useState(true);
   const [eliminatedOptions, setEliminatedOptions] = useState<string[]>([]);
+  const [failedOut, setFailedOut] = useState(false);
+  const [spellWrongTries, setSpellWrongTries] = useState(0);
+  const [spellHintUses, setSpellHintUses] = useState(0);
   const [readingLock, setReadingLock] = useState(false);
   const [hintPause, setHintPause] = useState(false);
   const [awaitingManualNext, setAwaitingManualNext] = useState(false);
@@ -266,7 +300,7 @@ export function WordGateModal({
   const hintPauseTimerRef = useRef<number | null>(null);
 
   const [feedback, setFeedback] = useState<{
-    kind: 'idle' | 'wrong' | 'right';
+    kind: 'idle' | 'wrong' | 'failed_out' | 'right';
     message: string;
   }>({ kind: 'idle', message: '' });
 
@@ -308,6 +342,9 @@ export function WordGateModal({
     }
 
     setEliminatedOptions([]);
+    setFailedOut(false);
+    setSpellWrongTries(0);
+    setSpellHintUses(0);
     setHintPause(false);
     setAwaitingManualNext(false);
 
@@ -406,19 +443,38 @@ export function WordGateModal({
     }, 2200);
   };
 
-  const handleMiss = (wordId?: string, skillId?: string) => {
+  const handleMissRecordOnly = (wordId?: string, skillId?: string) => {
     if (firstTryOnCurrent) {
       setFirstTryOnCurrent(false);
       setStreak(0);
       onRecordMistake?.(wordId, skillId);
-
-      // Re-queue one Comeback Mastery check at the end so blind guessing can't skip real learning!
-      if (currentQuiz && !currentQuiz.isRetry && !queuedRetryUidsRef.current.has(currentQuiz.uid)) {
-        queuedRetryUidsRef.current.add(currentQuiz.uid);
-        const comebackItem = makeComebackCopy(currentQuiz);
-        setQuizQueue((prev) => [...prev, comebackItem]);
-      }
     }
+  };
+
+  const handleTwoStrikesOut = (answerReveal: string) => {
+    if (hintPauseTimerRef.current !== null) {
+      window.clearTimeout(hintPauseTimerRef.current);
+      hintPauseTimerRef.current = null;
+    }
+    setHintPause(false);
+    setFailedOut(true);
+    setFirstTryOnCurrent(false);
+    setStreak(0);
+
+    replacementNonceRef.current += 1;
+    const replacementStep = buildReplacementQuizStep(
+      currentQuiz,
+      usedWordIdsRef.current,
+      usedSkillIdsRef.current,
+      `rep-${replacementNonceRef.current}-${Date.now()}`
+    );
+    setQuizQueue((prev) => [...prev, replacementStep]);
+
+    setFeedback({
+      kind: 'failed_out',
+      message: `2 wrong tries! ${answerReveal} Let's try a brand-new question next!`,
+    });
+    setAwaitingManualNext(true);
   };
 
   const moveToNextQuestion = () => {
@@ -434,8 +490,8 @@ export function WordGateModal({
     } else {
       playBattleSfx('victory');
       onGatePassed(
-        words.map((w) => w.id),
-        skills.map((s) => s.id),
+        Array.from(solvedWordIdsRef.current),
+        Array.from(solvedSkillIdsRef.current),
         streakCoinsRef.current
       );
       setStage('celebrate');
@@ -445,13 +501,16 @@ export function WordGateModal({
   const advanceQuizOrFinish = (solvedWordId?: string, solvedSkillId?: string) => {
     const gotFirstTry = firstTryOnCurrent;
 
+    if (solvedWordId) solvedWordIdsRef.current.add(solvedWordId);
+    if (solvedSkillId) solvedSkillIdsRef.current.add(solvedSkillId);
+
     if (gotFirstTry) {
       setStreak((s) => s + 1);
       streakCoinsRef.current += bonusPerFirstTry;
       setStreakBonusCoins(streakCoinsRef.current);
     }
 
-    if (solvedWordId && !currentQuiz?.isRetry) {
+    if (solvedWordId && !currentQuiz?.isReplacement) {
       onWordMemoryResult?.(solvedWordId, gotFirstTry);
     }
 
@@ -467,12 +526,10 @@ export function WordGateModal({
     }
 
     if (gotFirstTry) {
-      // Snappy celebration advance when nailed on the first try!
       advanceTimerRef.current = window.setTimeout(() => {
         moveToNextQuestion();
       }, 900);
     } else {
-      // Require an intentional tap after a miss so she actually reads the right answer!
       setAwaitingManualNext(true);
     }
   };
@@ -480,6 +537,7 @@ export function WordGateModal({
   const handleMeaningPick = (choice: string) => {
     if (
       feedback.kind === 'right' ||
+      failedOut ||
       readingLock ||
       hintPause ||
       eliminatedOptions.includes(choice) ||
@@ -494,23 +552,28 @@ export function WordGateModal({
         kind: 'right',
         message: firstTryOnCurrent
           ? `Spot on! First-try bonus +${bonusPerFirstTry} Star Coins!`
-          : `Yes! "${target.word}" means: ${target.kidDef}`,
+          : `Nice recovery! "${target.word}" means: ${target.kidDef}`,
       });
       advanceQuizOrFinish(target.id);
     } else {
       playBattleSfx('hurt');
-      setEliminatedOptions((prev) => [...prev, choice]);
-      handleMiss(target.id);
-      triggerHintPause();
-      setFeedback({
-        kind: 'wrong',
-        message: `${cat.name} whispers: "${target.memoryTrick}" — Pause and read the clue, then pick again!`,
-      });
+      const nextEliminated = [...eliminatedOptions, choice];
+      setEliminatedOptions(nextEliminated);
+      handleMissRecordOnly(target.id);
+      if (nextEliminated.length >= 2) {
+        handleTwoStrikesOut(`"${target.word}" means: "${target.kidDef}".`);
+      } else {
+        triggerHintPause();
+        setFeedback({
+          kind: 'wrong',
+          message: `1 try left! ${cat.name} whispers: "${target.memoryTrick}"`,
+        });
+      }
     }
   };
 
   const handlePickTile = (tileId: number) => {
-    if (feedback.kind === 'right' || currentQuiz.kind !== 'spell') return;
+    if (feedback.kind === 'right' || failedOut || currentQuiz.kind !== 'spell') return;
     const tile = availableTiles.find((t) => t.id === tileId);
     if (!tile || tile.used) return;
 
@@ -537,17 +600,23 @@ export function WordGateModal({
         advanceQuizOrFinish(currentQuiz.word.id);
       } else {
         playBattleSfx('hurt');
-        handleMiss(currentQuiz.word.id);
-        setFeedback({
-          kind: 'wrong',
-          message: `Close! Tap any placed letter to fix it. Tip: ${currentQuiz.word.spellHint}`,
-        });
+        const nextWrong = spellWrongTries + 1;
+        setSpellWrongTries(nextWrong);
+        handleMissRecordOnly(currentQuiz.word.id);
+        if (nextWrong >= 2) {
+          handleTwoStrikesOut(`The correct spelling is "${currentSpellWord.toUpperCase()}".`);
+        } else {
+          setFeedback({
+            kind: 'wrong',
+            message: `1 try left! Tap any placed letter to fix it. Tip: ${currentQuiz.word.spellHint}`,
+          });
+        }
       }
     }
   };
 
   const handleRemovePlacedTile = (posIdx: number) => {
-    if (feedback.kind === 'right') return;
+    if (feedback.kind === 'right' || failedOut) return;
     const removedId = placedTileIds[posIdx];
     setPlacedTileIds((prev) => prev.filter((_, idx) => idx !== posIdx));
     setAvailableTiles((prev) =>
@@ -557,9 +626,16 @@ export function WordGateModal({
   };
 
   const handleRevealNextLetter = () => {
-    if (feedback.kind === 'right' || currentQuiz.kind !== 'spell') return;
+    if (feedback.kind === 'right' || failedOut || currentQuiz.kind !== 'spell') return;
+    if (spellHintUses >= 2) {
+      setFeedback({
+        kind: 'wrong',
+        message: `You already used 2 hint letters — try placing the rest yourself! Tip: ${currentQuiz.word.spellHint}`,
+      });
+      return;
+    }
+    setSpellHintUses((n) => n + 1);
     setShowSpellTip(true);
-    // Using a hint letter forfeits the first-try bonus so kids try spelling themselves first
     if (firstTryOnCurrent) {
       setFirstTryOnCurrent(false);
       setStreak(0);
@@ -605,6 +681,7 @@ export function WordGateModal({
   const handleClozePick = (wordChoice: string) => {
     if (
       feedback.kind === 'right' ||
+      failedOut ||
       readingLock ||
       hintPause ||
       eliminatedOptions.includes(wordChoice) ||
@@ -624,19 +701,25 @@ export function WordGateModal({
       advanceQuizOrFinish(target.id);
     } else {
       playBattleSfx('hurt');
-      setEliminatedOptions((prev) => [...prev, wordChoice]);
-      handleMiss(target.id);
-      triggerHintPause();
-      setFeedback({
-        kind: 'wrong',
-        message: `${cat.name} whispers: Look for the word that means "${target.kidDef}". (${target.memoryTrick})`,
-      });
+      const nextEliminated = [...eliminatedOptions, wordChoice];
+      setEliminatedOptions(nextEliminated);
+      handleMissRecordOnly(target.id);
+      if (nextEliminated.length >= 2) {
+        handleTwoStrikesOut(`The right word was "${target.word}" (${target.kidDef}).`);
+      } else {
+        triggerHintPause();
+        setFeedback({
+          kind: 'wrong',
+          message: `1 try left! ${cat.name} whispers: Look for the word that means "${target.kidDef}".`,
+        });
+      }
     }
   };
 
   const handleSkillPick = (choice: string) => {
     if (
       feedback.kind === 'right' ||
+      failedOut ||
       readingLock ||
       hintPause ||
       eliminatedOptions.includes(choice) ||
@@ -656,13 +739,20 @@ export function WordGateModal({
       advanceQuizOrFinish(undefined, targetSkill.id);
     } else {
       playBattleSfx('hurt');
-      setEliminatedOptions((prev) => [...prev, choice]);
-      handleMiss(undefined, targetSkill.id);
-      triggerHintPause();
-      setFeedback({
-        kind: 'wrong',
-        message: `${cat.name} whispers: Remember "${targetSkill.ruleTitle}" — ${targetSkill.ruleSummary} (${targetSkill.ruleExample})`,
-      });
+      const nextEliminated = [...eliminatedOptions, choice];
+      setEliminatedOptions(nextEliminated);
+      handleMissRecordOnly(undefined, targetSkill.id);
+      if (nextEliminated.length >= 2) {
+        handleTwoStrikesOut(
+          `The right answer was "${targetSkill.correctAnswer}". ${targetSkill.explanation}`
+        );
+      } else {
+        triggerHintPause();
+        setFeedback({
+          kind: 'wrong',
+          message: `1 try left! ${cat.name} whispers: Remember "${targetSkill.ruleTitle}" — ${targetSkill.ruleSummary} (${targetSkill.ruleExample})`,
+        });
+      }
     }
   };
 
@@ -673,7 +763,7 @@ export function WordGateModal({
 
   const baseCoins = isDailyChallenge ? level.rewardCoins * 2 : level.rewardCoins;
   const totalCoinsEarned = baseCoins + streakBonusCoins + (realmChestAwarded ? 50 : 0);
-  const comebackCount = quizQueue.length - 9;
+  const comebackCount = Math.max(0, quizQueue.length - 9);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#292130]/65 p-3 backdrop-blur-sm sm:p-6">
@@ -699,8 +789,8 @@ export function WordGateModal({
                       ? 'Word Detective Study'
                       : 'Word Power Rule'
                     : stage === 'quiz'
-                      ? currentQuiz?.isRetry
-                        ? 'Comeback Mastery Check!'
+                      ? currentQuiz?.isReplacement
+                        ? 'New Replacement Question!'
                         : isBossChallenge
                           ? 'Level-Up Vocabulary Boss Trial'
                           : 'Pass the Gate Trial'
@@ -982,11 +1072,11 @@ export function WordGateModal({
         {/* STAGE 2: ENGAGED, ANTI-SPAM GATE TRIAL WITH COMEBACK MASTERY */}
         {stage === 'quiz' && currentQuiz && (
           <div className="mt-6">
-            {currentQuiz.isRetry && (
+            {currentQuiz.isReplacement && (
               <div className="mb-3 flex items-center gap-2 rounded-2xl border border-[#6d4c9c]/35 bg-[#f5f0ff] px-4 py-2.5 text-xs font-bold text-[#4c2e83]">
                 <RotateCcw className="h-4 w-4 shrink-0 text-[#6d4c9c]" />
                 <span>
-                  Comeback Mastery Check! You missed this one earlier — show {cat.name} you learned it!
+                  New Replacement Question! Take your time — you have 2 tries to nail this fresh question!
                 </span>
               </div>
             )}
@@ -1024,9 +1114,9 @@ export function WordGateModal({
                   {currentQuiz.options.map((opt) => {
                     const isWrong = eliminatedOptions.includes(opt);
                     const isRight =
-                      feedback.kind === 'right' && opt === currentQuiz.word.kidDef;
+                      (feedback.kind === 'right' || failedOut) && opt === currentQuiz.word.kidDef;
                     const disabled =
-                      feedback.kind === 'right' || readingLock || hintPause || isWrong;
+                      feedback.kind === 'right' || failedOut || readingLock || hintPause || isWrong;
                     return (
                       <button
                         key={opt}
@@ -1038,7 +1128,7 @@ export function WordGateModal({
                             ? 'border-[#2c8a67] bg-[#e6f5ee] text-[#175941]'
                             : isWrong
                               ? 'border-[#e6dccf] bg-[#f4ede3] text-[#9b8fa6] line-through opacity-60'
-                              : readingLock || hintPause
+                              : !failedOut && (readingLock || hintPause)
                                 ? 'cursor-wait border-[#ece3d6] bg-[#faf6f0] text-[#7f748c] opacity-70'
                                 : 'border-[#e6dccf] bg-[#faf6f0] text-[#292130] hover:border-[#d94b75] hover:bg-[#fff5f7]'
                         }`}
@@ -1069,11 +1159,12 @@ export function WordGateModal({
                     </button>
                     <button
                       type="button"
+                      disabled={failedOut || feedback.kind === 'right' || spellHintUses >= 2}
                       onClick={handleRevealNextLetter}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#e6dccf] px-3 py-1.5 text-xs font-semibold text-[#6d4c9c] hover:bg-[#faf6f0]"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#e6dccf] px-3 py-1.5 text-xs font-semibold text-[#6d4c9c] hover:bg-[#faf6f0] disabled:opacity-45"
                     >
                       <HelpCircle className="h-3.5 w-3.5" />
-                      Hint Letter
+                      Hint Letter ({Math.max(0, 2 - spellHintUses)})
                     </button>
                   </div>
                 </div>
@@ -1100,14 +1191,16 @@ export function WordGateModal({
                         key={idx}
                         type="button"
                         onClick={() => tile && handleRemovePlacedTile(idx)}
-                        disabled={!tile || feedback.kind === 'right'}
+                        disabled={!tile || feedback.kind === 'right' || failedOut}
                         className={`font-num flex h-12 w-11 items-center justify-center rounded-xl border-2 text-xl font-bold uppercase transition-transform active:scale-95 ${
-                          tile
-                            ? 'border-[#d94b75] bg-[#fff5f7] text-[#292130]'
-                            : 'border-dashed border-[#d6cbbd] bg-[#faf6f0] text-transparent'
+                          failedOut
+                            ? 'border-[#2c8a67] bg-[#ecfdf5] text-[#14532d]'
+                            : tile
+                              ? 'border-[#d94b75] bg-[#fff5f7] text-[#292130]'
+                              : 'border-dashed border-[#d6cbbd] bg-[#faf6f0] text-transparent'
                         }`}
                       >
-                        {tile ? tile.ch : '_'}
+                        {failedOut ? currentSpellWord[idx] : tile ? tile.ch : '_'}
                       </button>
                     );
                   })}
@@ -1118,10 +1211,10 @@ export function WordGateModal({
                     <button
                       key={tile.id}
                       type="button"
-                      disabled={tile.used || feedback.kind === 'right'}
+                      disabled={tile.used || feedback.kind === 'right' || failedOut}
                       onClick={() => handlePickTile(tile.id)}
                       className={`font-num flex h-12 w-12 items-center justify-center rounded-xl border-2 text-xl font-bold uppercase transition-transform active:scale-95 ${
-                        tile.used
+                        tile.used || failedOut
                           ? 'border-[#e6dccf] bg-[#f3ece2] text-[#b6aa9d] opacity-40'
                           : 'border-[#6d4c9c]/40 bg-white text-[#292130] shadow-xs hover:border-[#d94b75] hover:bg-[#fff5f7]'
                       }`}
@@ -1161,9 +1254,9 @@ export function WordGateModal({
                   {currentQuiz.options.map((wordOpt) => {
                     const isWrong = eliminatedOptions.includes(wordOpt);
                     const isRight =
-                      feedback.kind === 'right' && wordOpt === currentQuiz.word.word;
+                      (feedback.kind === 'right' || failedOut) && wordOpt === currentQuiz.word.word;
                     const disabled =
-                      feedback.kind === 'right' || readingLock || hintPause || isWrong;
+                      feedback.kind === 'right' || failedOut || readingLock || hintPause || isWrong;
                     return (
                       <button
                         key={wordOpt}
@@ -1175,7 +1268,7 @@ export function WordGateModal({
                             ? 'border-[#2c8a67] bg-[#e6f5ee] text-[#175941]'
                             : isWrong
                               ? 'border-[#e6dccf] bg-[#f4ede3] text-[#9b8fa6] line-through opacity-60'
-                              : readingLock || hintPause
+                              : !failedOut && (readingLock || hintPause)
                                 ? 'cursor-wait border-[#ece3d6] bg-[#faf6f0] text-[#7f748c] opacity-70'
                                 : 'border-[#e6dccf] bg-[#faf6f0] text-[#292130] hover:border-[#d94b75] hover:bg-[#fff5f7]'
                         }`}
@@ -1227,9 +1320,9 @@ export function WordGateModal({
                   {currentQuiz.options.map((opt) => {
                     const isWrong = eliminatedOptions.includes(opt);
                     const isRight =
-                      feedback.kind === 'right' && opt === currentQuiz.skill.correctAnswer;
+                      (feedback.kind === 'right' || failedOut) && opt === currentQuiz.skill.correctAnswer;
                     const disabled =
-                      feedback.kind === 'right' || readingLock || hintPause || isWrong;
+                      feedback.kind === 'right' || failedOut || readingLock || hintPause || isWrong;
                     return (
                       <button
                         key={opt}
@@ -1241,7 +1334,7 @@ export function WordGateModal({
                             ? 'border-[#2c8a67] bg-[#e6f5ee] text-[#175941]'
                             : isWrong
                               ? 'border-[#e6dccf] bg-[#f4ede3] text-[#9b8fa6] line-through opacity-60'
-                              : readingLock || hintPause
+                              : !failedOut && (readingLock || hintPause)
                                 ? 'cursor-wait border-[#ece3d6] bg-[#faf6f0] text-[#7f748c] opacity-70'
                                 : 'border-[#e6dccf] bg-[#faf6f0] text-[#292130] hover:border-[#d94b75] hover:bg-[#fff5f7]'
                         }`}
@@ -1254,13 +1347,15 @@ export function WordGateModal({
               </div>
             )}
 
-            {/* Feedback Banner + Intentional Continue on Recovered Answers */}
+            {/* Feedback Banner + Intentional Continue on Recovered / Replacement Answers */}
             {feedback.kind !== 'idle' && (
               <div
                 className={`mt-4 rounded-2xl border p-4 text-sm font-semibold ${
                   feedback.kind === 'right'
                     ? 'border-[#2c8a67]/40 bg-[#ecfdf5] text-[#1e5c45]'
-                    : 'border-[#f59e0b]/45 bg-[#fffbeb] text-[#92400e]'
+                    : feedback.kind === 'failed_out'
+                      ? 'border-[#fda4af] bg-[#fff1f2] text-[#9f1239]'
+                      : 'border-[#f59e0b]/45 bg-[#fffbeb] text-[#92400e]'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1268,7 +1363,7 @@ export function WordGateModal({
                     {feedback.message}
                     {feedback.kind === 'wrong' && hintPause && (
                       <div className="mt-1.5 text-xs font-bold text-[#b4690e]">
-                        🐾 Read the hint first — choices unlock in a moment!
+                        🐾 Read the hint first — 1 last try unlocks in a moment!
                       </div>
                     )}
                   </div>
@@ -1276,9 +1371,17 @@ export function WordGateModal({
                     <button
                       type="button"
                       onClick={moveToNextQuestion}
-                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#2c8a67] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#227154]"
+                      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-colors ${
+                        failedOut
+                          ? 'bg-[#be123c] hover:bg-[#9f1239]'
+                          : 'bg-[#2c8a67] hover:bg-[#227154]'
+                      }`}
                     >
-                      Got It! Next
+                      {failedOut
+                        ? currentQuiz.kind === 'spell'
+                          ? 'Spell a New Word'
+                          : 'Answer a New Question'
+                        : 'Got It! Next'}
                       <ArrowRight className="h-3.5 w-3.5" />
                     </button>
                   )}
@@ -1327,13 +1430,13 @@ export function WordGateModal({
               You mastered {words.map((w) => w.word).join(', ')}, solved 4 i-Ready
               Reading &amp; Word Power challenges
               {comebackCount > 0
-                ? ` (plus ${comebackCount} Comeback Mastery ${comebackCount === 1 ? 'check' : 'checks'}!)`
+                ? ` (plus ${comebackCount} fresh replacement ${comebackCount === 1 ? 'question' : 'questions'}!)`
                 : ''}
               , and earned{' '}
               <span className="font-bold text-[#c98617]">
                 +{isBossChallenge && challengeRank ? challengeRank.rewardCoins + streakBonusCoins : totalCoinsEarned} Star Coins
               </span>
-              {isFromDen ? ' + 25 Cat Growth XP' : ''}
+              {isFromDen ? ' + 14 Cat Growth XP' : ''}
               {streakBonusCoins > 0 ? ` (including +${streakBonusCoins} First-Try Bonus!)` : '!'}
             </p>
 

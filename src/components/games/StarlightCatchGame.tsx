@@ -75,8 +75,6 @@ const FRUIT_CATALOG = [
   { kind: 'starfruit' as const, color: '#facc15', innerColor: '#fef9c3', r: 31 },
 ];
 
-const SILENT_ROUND_MS = 60_000;
-
 export function StarlightCatchGame({
   level,
   realm,
@@ -89,6 +87,7 @@ export function StarlightCatchGame({
   const [status, setStatus] = useState<'playing' | 'won'>('playing');
 
   const finishedRef = useRef(false);
+  const finishTimerRef = useRef<number | null>(null);
   const pointerDownRef = useRef(false);
   const lastPosRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -105,6 +104,14 @@ export function StarlightCatchGame({
     swipeWindow: 0,
   });
 
+  useEffect(() => {
+    return () => {
+      if (finishTimerRef.current !== null) {
+        window.clearTimeout(finishTimerRef.current);
+      }
+    };
+  }, []);
+
   const finishRound = useCallback(
     (finalScore: number) => {
       if (finishedRef.current) return;
@@ -117,21 +124,16 @@ export function StarlightCatchGame({
           : finalScore >= Math.ceil(level.targetCount * 0.6)
             ? 2
             : 1;
-      window.setTimeout(() => onGoalReached(stars), 850);
+      finishTimerRef.current = window.setTimeout(() => onGoalReached(stars), 850);
     },
     [level.targetCount, onGoalReached]
   );
 
-  // Silent 60s background pacing
-  useEffect(() => {
-    if (status !== 'playing') return;
-    const id = window.setTimeout(() => {
-      finishRound(simRef.current.slicedCount);
-    }, SILENT_ROUND_MS);
-    return () => window.clearTimeout(id);
-  }, [status, finishRound]);
-
   const resetGame = () => {
+    if (finishTimerRef.current !== null) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
+    }
     finishedRef.current = false;
     simRef.current = {
       fruits: [],

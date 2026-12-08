@@ -43,8 +43,6 @@ interface PopSpark {
   life: number;
 }
 
-const SILENT_ROUND_MS = 60_000;
-
 export function HerbClinicGame({ level, realm, onGoalReached, onExit }: HerbClinicGameProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [score, setScore] = useState(0);
@@ -52,6 +50,7 @@ export function HerbClinicGame({ level, realm, onGoalReached, onExit }: HerbClin
   const [status, setStatus] = useState<'playing' | 'won'>('playing');
 
   const finishedRef = useRef(false);
+  const finishTimerRef = useRef<number | null>(null);
   const simRef = useRef({
     balls: [] as CatBall[],
     sparks: [] as PopSpark[],
@@ -62,6 +61,14 @@ export function HerbClinicGame({ level, realm, onGoalReached, onExit }: HerbClin
     score: 0,
     nextId: 1,
   });
+
+  useEffect(() => {
+    return () => {
+      if (finishTimerRef.current !== null) {
+        window.clearTimeout(finishTimerRef.current);
+      }
+    };
+  }, []);
 
   const finishRound = useCallback(
     (finalScore: number) => {
@@ -75,19 +82,16 @@ export function HerbClinicGame({ level, realm, onGoalReached, onExit }: HerbClin
           : finalScore >= Math.ceil(level.targetCount * 0.55)
             ? 2
             : 1;
-      window.setTimeout(() => onGoalReached(stars), 850);
+      finishTimerRef.current = window.setTimeout(() => onGoalReached(stars), 850);
     },
     [level.targetCount, onGoalReached]
   );
 
-  // Silent 60s background pacing
-  useEffect(() => {
-    if (status !== 'playing') return;
-    const id = window.setTimeout(() => finishRound(simRef.current.score), SILENT_ROUND_MS);
-    return () => window.clearTimeout(id);
-  }, [status, finishRound]);
-
   const resetGame = () => {
+    if (finishTimerRef.current !== null) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
+    }
     finishedRef.current = false;
     simRef.current = {
       balls: [],

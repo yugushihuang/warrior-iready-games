@@ -53,8 +53,6 @@ const ROW_COLORS = [
   { color: '#facc15', shine: '#fef08a' },
 ];
 
-const SILENT_ROUND_MS = 60_000;
-
 export function StarConstellationGame({
   level,
   realm,
@@ -67,6 +65,7 @@ export function StarConstellationGame({
   const [status, setStatus] = useState<'playing' | 'won'>('playing');
 
   const finishedRef = useRef(false);
+  const finishTimerRef = useRef<number | null>(null);
   const simRef = useRef({
     paddleX: 0.5, // normalized 0..1
     paddleW: 118,
@@ -79,6 +78,14 @@ export function StarConstellationGame({
     initialized: false,
   });
 
+  useEffect(() => {
+    return () => {
+      if (finishTimerRef.current !== null) {
+        window.clearTimeout(finishTimerRef.current);
+      }
+    };
+  }, []);
+
   const finishRound = useCallback(
     (broken: number) => {
       if (finishedRef.current) return;
@@ -87,17 +94,10 @@ export function StarConstellationGame({
       playBattleSfx('victory');
       const stars =
         broken >= goalBricks ? 3 : broken >= Math.ceil(goalBricks * 0.55) ? 2 : 1;
-      window.setTimeout(() => onGoalReached(stars), 850);
+      finishTimerRef.current = window.setTimeout(() => onGoalReached(stars), 850);
     },
     [goalBricks, onGoalReached]
   );
-
-  // Silent 60s background pacing
-  useEffect(() => {
-    if (status !== 'playing') return;
-    const id = window.setTimeout(() => finishRound(simRef.current.smashed), SILENT_ROUND_MS);
-    return () => window.clearTimeout(id);
-  }, [status, finishRound]);
 
   const buildBricks = (w: number) => {
     const cols = 8;
@@ -125,6 +125,10 @@ export function StarConstellationGame({
   };
 
   const resetGame = () => {
+    if (finishTimerRef.current !== null) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
+    }
     finishedRef.current = false;
     simRef.current.initialized = false;
     simRef.current.smashed = 0;

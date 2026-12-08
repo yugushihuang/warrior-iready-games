@@ -35,7 +35,6 @@ const HERB_META: Record<
 };
 
 const GRID_SIZE = 6;
-const ROUND_SECONDS = 60;
 
 interface Cell {
   id: number;
@@ -261,7 +260,6 @@ export function HerbMatchGame({
     feather: 0,
   });
   const [comboText, setComboText] = useState('');
-  const [secondsLeft, setSecondsLeft] = useState(ROUND_SECONDS);
   const [status, setStatus] = useState<'playing' | 'won' | 'out_of_moves'>('playing');
 
   const hasCompletedRef = useRef(false);
@@ -311,24 +309,8 @@ export function HerbMatchGame({
       feather: 0,
     });
     setComboText('');
-    setSecondsLeft(ROUND_SECONDS);
     setStatus('playing');
   }, [clearTimers, maxMoves]);
-
-  // 1-minute round cap so short gameplay transitions into the ~3-minute Word Gate
-  useEffect(() => {
-    if (status !== 'playing') return;
-    const id = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [status]);
-
-  useEffect(() => {
-    if (status === 'playing' && secondsLeft === 0) {
-      finishRound(2);
-    }
-  }, [status, secondsLeft, finishRound]);
 
   const resolveBoard = useCallback(
     (

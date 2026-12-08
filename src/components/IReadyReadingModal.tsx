@@ -20,6 +20,8 @@ import { AdventureProgress } from '../data/adventureData';
 import {
   ChallengeRankInfo,
   IReadyReadingPassage,
+  MiniReadingChatItem,
+  pickReplacementMiniReading,
   ReadingQuestion,
 } from '../data/ireadyReadingBank';
 import { WarriorCat } from '../types';
@@ -62,8 +64,13 @@ type ModalStage = 'read' | 'questions' | 'celebrate';
 
 type QueuedQuestion = ReadingQuestion & {
   uid: string;
-  isRetry?: boolean;
+  isReplacement?: boolean;
   shuffledOptions?: { text: string; isCorrect: boolean }[];
+  standalonePassage?: {
+    title: string;
+    topicTag: string;
+    sentences: string[];
+  };
 };
 
 function shuffle<T>(arr: T[]): T[] {
@@ -75,14 +82,66 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
-function buildQueuedQuestion(q: ReadingQuestion, uid: string, isRetry = false): QueuedQuestion {
+function buildQueuedQuestion(
+  q: ReadingQuestion,
+  uid: string,
+  isReplacement = false
+): QueuedQuestion {
   if (q.kind === 'choice') {
     const shuffledOptions = shuffle(
       q.options.map((text, idx) => ({ text, isCorrect: idx === q.correctIndex }))
     );
-    return { ...q, uid, isRetry, shuffledOptions };
+    return { ...q, uid, isReplacement, shuffledOptions };
   }
-  return { ...q, uid, isRetry };
+  return { ...q, uid, isReplacement };
+}
+
+function buildReplacementReadingQuestion(
+  item: MiniReadingChatItem,
+  uid: string
+): QueuedQuestion {
+  const standalonePassage = {
+    title: item.title,
+    topicTag: item.badge,
+    sentences: item.sentences,
+  };
+  if (item.kind === 'tap_sentence') {
+    return {
+      id: item.id,
+      uid,
+      isReplacement: true,
+      kind: 'tap_sentence',
+      skillTag: item.badge,
+      targetPage: 1,
+      rereadLabel: `Read "${item.title}" carefully.`,
+      prompt: item.prompt,
+      correctSentenceIndex: item.correctSentenceIndex ?? 0,
+      hint: item.hint,
+      explanation: item.explanation,
+      standalonePassage,
+    };
+  }
+  const opts = item.options || ['', '', '', ''];
+  const correctIdx = item.correctOptionIndex ?? 0;
+  const shuffledOptions = shuffle(
+    opts.map((text, idx) => ({ text, isCorrect: idx === correctIdx }))
+  );
+  return {
+    id: item.id,
+    uid,
+    isReplacement: true,
+    kind: 'choice',
+    skillTag: item.badge,
+    targetPage: 1,
+    rereadLabel: `Read "${item.title}" carefully.`,
+    prompt: item.prompt,
+    options: opts,
+    correctIndex: correctIdx,
+    hint: item.hint,
+    explanation: item.explanation,
+    shuffledOptions,
+    standalonePassage,
+  };
 }
 
 export function IReadyReadingModal({
@@ -110,16 +169,18 @@ export function IReadyReadingModal({
   const [visitedPages, setVisitedPages] = useState<Record<number, boolean>>({ 0: true });
   const [pageReadSettling, setPageReadSettling] = useState(true);
 
-  // Question queue (supports Comeback Mastery re-queueing for missed questions!)
+  // Question queue (appends a brand-new replacement question whenever a child misses 2 tries!)
   const [questionQueue, setQuestionQueue] = useState<QueuedQuestion[]>(() =>
     passage.questions.map((q, idx) => buildQueuedQuestion(q, `rq-${idx}`, false))
   );
-  const queuedRetriesRef = useRef<Set<string>>(new Set());
+  const usedReplacementIdsRef = useRef<Set<string>>(new Set());
+  const replacementNonceRef = useRef(0);
 
   const [qIdx, setQIdx] = useState(0);
   const [firstTryOnCurrent, setFirstTryOnCurrent] = useState(true);
   const [firstTryCount, setFirstTryCount] = useState(0);
   const firstTryCountRef = useRef(0);
+  const solvedCountRef = useRef(0);
   const [streak, setStreak] = useState(0);
   const [bonusCoins, setBonusCoins] = useState(0);
   const bonusCoinsRef = useRef(0);
@@ -129,13 +190,15 @@ export function IReadyReadingModal({
   const [wrongSentenceIdxs, setWrongSentenceIdxs] = useState<number[]>([]);
   // Eliminated options for `choice` questions
   const [eliminatedChoices, setEliminatedChoices] = useState<string[]>([]);
+  // Locked out after 2 wrong tries -> must answer a brand-new replacement question!
+  const [failedOut, setFailedOut] = useState(false);
 
   // Anti-spam protection (read-first brief focus + hint-reading pause — ZERO visible countdown clocks)
   const [readingLock, setReadingLock] = useState(false);
   const [hintPause, setHintPause] = useState(false);
   const [awaitingManualNext, setAwaitingManualNext] = useState(false);
   const [feedback, setFeedback] = useState<{
-    kind: 'idle' | 'wrong' | 'right';
+    kind: 'idle' | 'wrong' | 'failed_out' | 'right';
     message: string;
   }>({ kind: 'idle', message: '' });
 
@@ -150,8 +213,16 @@ export function IReadyReadingModal({
   const hintTimerRef = useRef<number | null>(null);
   const advanceTimerRef = useRef<number | null>(null);
 
-  const currentPage = passage.pages[pageIdx] || passage.pages[0];
   const currentQ = questionQueue[qIdx];
+  const isStandaloneReplacement = stage === 'questions' && Boolean(currentQ?.standalonePassage);
+  const currentPage =
+    isStandaloneReplacement && currentQ?.standalonePassage
+      ? {
+          pageNumber: 1,
+          heading: currentQ.standalonePassage.title,
+          sentences: currentQ.standalonePassage.sentences,
+        }
+      : passage.pages[pageIdx] || passage.pages[0];
   const allPagesVisited = passage.pages.every((_, idx) => visitedPages[idx]);
 
   useEffect(() => {
@@ -180,7 +251,7 @@ export function IReadyReadingModal({
     if (readLockTimerRef.current !== null) window.clearTimeout(readLockTimerRef.current);
     if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
 
-    if (typeof currentQ.targetPage === 'number') {
+    if (!currentQ.standalonePassage && typeof currentQ.targetPage === 'number') {
       const targetIdx = Math.max(0, Math.min(passage.pages.length - 1, currentQ.targetPage - 1));
       setPageIdx(targetIdx);
     }
@@ -188,6 +259,7 @@ export function IReadyReadingModal({
     setSelectedSentenceIdx(null);
     setWrongSentenceIdxs([]);
     setEliminatedChoices([]);
+    setFailedOut(false);
     setHintPause(false);
     setAwaitingManualNext(false);
     setFeedback({ kind: 'idle', message: '' });
@@ -230,18 +302,41 @@ export function IReadyReadingModal({
     }, 2200);
   };
 
-  const recordMiss = () => {
-    if (firstTryOnCurrent) {
-      setFirstTryOnCurrent(false);
-      setStreak(0);
-      if (currentQ && !currentQ.isRetry && !queuedRetriesRef.current.has(currentQ.uid)) {
-        queuedRetriesRef.current.add(currentQ.uid);
-        setQuestionQueue((prev) => [
-          ...prev,
-          buildQueuedQuestion(currentQ, `${currentQ.uid}-retry`, true),
-        ]);
-      }
+  const handleTwoStrikesOut = () => {
+    if (hintTimerRef.current !== null) {
+      window.clearTimeout(hintTimerRef.current);
+      hintTimerRef.current = null;
     }
+    setHintPause(false);
+    setFailedOut(true);
+    setStreak(0);
+    setFirstTryOnCurrent(false);
+
+    // Queue a brand-new replacement reading question so guessing can never pass!
+    replacementNonceRef.current += 1;
+    const replacementItem = pickReplacementMiniReading(
+      passage.genre,
+      progress.readingProfile.ireadyScore,
+      usedReplacementIdsRef.current,
+      replacementNonceRef.current + Math.floor(Math.random() * 7),
+      currentQ?.id
+    );
+    const replacementQ = buildReplacementReadingQuestion(
+      replacementItem,
+      `rep-${replacementNonceRef.current}-${Date.now()}`
+    );
+    setQuestionQueue((prev) => [...prev, replacementQ]);
+
+    const rightAnswerLabel =
+      currentQ.kind === 'choice'
+        ? currentQ.options[currentQ.correctIndex]
+        : currentPage.sentences[currentQ.correctSentenceIndex] || '';
+
+    setFeedback({
+      kind: 'failed_out',
+      message: `2 wrong tries! The right answer was: "${rightAnswerLabel}" — ${currentQ.explanation}`,
+    });
+    setAwaitingManualNext(true);
   };
 
   const moveToNextQuestion = () => {
@@ -278,12 +373,14 @@ export function IReadyReadingModal({
             : 18
           : isDailyChallenge
             ? 30
-            : 18);
+            : context === 'practice'
+              ? 25
+              : 18);
 
       setFinalOutcome({ scoreDelta, totalCoins, passedChallenge });
       onComplete({
         passageId: passage.id,
-        correctCount: totalInitial,
+        correctCount: Math.max(totalInitial, solvedCountRef.current),
         firstTryCount: firstTries,
         totalInitialQuestions: totalInitial,
         bonusCoins: bonusCoinsRef.current,
@@ -296,11 +393,12 @@ export function IReadyReadingModal({
 
   const handleCorrectAnswer = (explanation: string) => {
     playBattleSfx('correct');
+    solvedCountRef.current += 1;
     const gotFirstTry = firstTryOnCurrent;
     const perFirstTry = isBossChallenge ? 8 : isDailyChallenge ? 8 : 5;
 
     if (gotFirstTry) {
-      if (!currentQ.isRetry) {
+      if (!currentQ.isReplacement) {
         firstTryCountRef.current += 1;
         setFirstTryCount(firstTryCountRef.current);
       }
@@ -317,7 +415,7 @@ export function IReadyReadingModal({
     } else {
       setFeedback({
         kind: 'right',
-        message: `You found it! ${explanation}`,
+        message: `Nice recovery on your 2nd try! ${explanation}`,
       });
       setAwaitingManualNext(true);
     }
@@ -329,12 +427,13 @@ export function IReadyReadingModal({
       currentQ.kind !== 'tap_sentence' ||
       selectedSentenceIdx === null ||
       feedback.kind === 'right' ||
+      failedOut ||
       readingLock ||
       hintPause
     ) {
       return;
     }
-    const isOnRightPage = currentPage.pageNumber === currentQ.targetPage;
+    const isOnRightPage = isStandaloneReplacement || currentPage.pageNumber === currentQ.targetPage;
     if (!isOnRightPage) {
       handleTurnPage(currentQ.targetPage - 1);
       return;
@@ -343,16 +442,23 @@ export function IReadyReadingModal({
       handleCorrectAnswer(currentQ.explanation);
     } else {
       playBattleSfx('hurt');
-      setWrongSentenceIdxs((prev) =>
-        prev.includes(selectedSentenceIdx) ? prev : [...prev, selectedSentenceIdx]
-      );
+      const nextWrong = wrongSentenceIdxs.includes(selectedSentenceIdx)
+        ? wrongSentenceIdxs
+        : [...wrongSentenceIdxs, selectedSentenceIdx];
+      setWrongSentenceIdxs(nextWrong);
       setSelectedSentenceIdx(null);
-      recordMiss();
-      triggerHintPause();
-      setFeedback({
-        kind: 'wrong',
-        message: `${cat.name} whispers: "${currentQ.hint}"`,
-      });
+      setFirstTryOnCurrent(false);
+      setStreak(0);
+
+      if (nextWrong.length >= 2) {
+        handleTwoStrikesOut();
+      } else {
+        triggerHintPause();
+        setFeedback({
+          kind: 'wrong',
+          message: `1 try left! ${cat.name} whispers: "${currentQ.hint}"`,
+        });
+      }
     }
   };
 
@@ -361,6 +467,7 @@ export function IReadyReadingModal({
       !currentQ ||
       currentQ.kind !== 'choice' ||
       feedback.kind === 'right' ||
+      failedOut ||
       readingLock ||
       hintPause ||
       eliminatedChoices.includes(opt.text)
@@ -371,13 +478,20 @@ export function IReadyReadingModal({
       handleCorrectAnswer(currentQ.explanation);
     } else {
       playBattleSfx('hurt');
-      setEliminatedChoices((prev) => [...prev, opt.text]);
-      recordMiss();
-      triggerHintPause();
-      setFeedback({
-        kind: 'wrong',
-        message: `${cat.name} whispers: "${currentQ.hint}"`,
-      });
+      const nextEliminated = [...eliminatedChoices, opt.text];
+      setEliminatedChoices(nextEliminated);
+      setFirstTryOnCurrent(false);
+      setStreak(0);
+
+      if (nextEliminated.length >= 2) {
+        handleTwoStrikesOut();
+      } else {
+        triggerHintPause();
+        setFeedback({
+          kind: 'wrong',
+          message: `1 try left! ${cat.name} whispers: "${currentQ.hint}"`,
+        });
+      }
     }
   };
 
@@ -386,7 +500,7 @@ export function IReadyReadingModal({
   const isTapSentenceOnTargetPage =
     stage === 'questions' &&
     currentQ?.kind === 'tap_sentence' &&
-    currentPage.pageNumber === currentQ.targetPage;
+    (isStandaloneReplacement || currentPage.pageNumber === currentQ.targetPage);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#14231b]/75 p-2.5 backdrop-blur-xs sm:p-5">
@@ -427,7 +541,9 @@ export function IReadyReadingModal({
                 <span className="font-num">i-Ready ~{passage.approxScore}</span>
               </div>
               <h2 className="font-display text-base font-bold text-white sm:text-lg">
-                {passage.title}
+                {isStandaloneReplacement && currentQ?.standalonePassage
+                  ? currentQ.standalonePassage.title
+                  : passage.title}
               </h2>
             </div>
           </div>
@@ -481,7 +597,9 @@ export function IReadyReadingModal({
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd2] pb-3">
                   <div>
                     <div className="text-xs font-bold text-[#1e7844]">
-                      Page {currentPage.pageNumber} of {passage.pages.length} · {passage.topicTag}
+                      {isStandaloneReplacement && currentQ?.standalonePassage
+                        ? `New Replacement Passage · ${currentQ.standalonePassage.topicTag}`
+                        : `Page ${currentPage.pageNumber} of ${passage.pages.length} · ${passage.topicTag}`}
                     </div>
                     {currentPage.heading && (
                       <h3 className="font-display mt-0.5 text-lg font-bold text-[#1e1b24]">
@@ -504,7 +622,7 @@ export function IReadyReadingModal({
                 </div>
 
                 {/* Hint bar when tapping evidence sentences */}
-                {isTapSentenceOnTargetPage && feedback.kind !== 'right' && (
+                {isTapSentenceOnTargetPage && feedback.kind !== 'right' && !failedOut && (
                   <div className="mt-3 flex items-center gap-1.5 rounded-xl bg-[#fef9c3] px-3 py-2 text-xs font-bold text-[#854d0e]">
                     <Highlighter className="h-3.5 w-3.5 shrink-0 text-[#ca8a04]" />
                     <span>Tap any sentence below to highlight your evidence, then click Check!</span>
@@ -518,13 +636,13 @@ export function IReadyReadingModal({
                     const isWrong = isTapSentenceOnTargetPage && wrongSentenceIdxs.includes(sIdx);
                     const isRight =
                       isTapSentenceOnTargetPage &&
-                      feedback.kind === 'right' &&
+                      (feedback.kind === 'right' || failedOut) &&
                       currentQ?.kind === 'tap_sentence' &&
                       sIdx === currentQ.correctSentenceIndex;
 
                     if (isTapSentenceOnTargetPage) {
                       const disabled =
-                        feedback.kind === 'right' || readingLock || hintPause || isWrong;
+                        feedback.kind === 'right' || failedOut || readingLock || hintPause || isWrong;
                       return (
                         <button
                           key={sIdx}
@@ -562,50 +680,52 @@ export function IReadyReadingModal({
               </div>
 
               {/* Authentic Bottom Page Switcher (< 1 2 3 >) matching the i-Ready screenshot */}
-              <div className="mt-6 flex items-center justify-between border-t border-[#e5dfd2] pt-4">
-                <button
-                  type="button"
-                  disabled={pageIdx === 0}
-                  onClick={() => handleTurnPage(pageIdx - 1)}
-                  aria-label="Previous page"
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1e1b24] text-white transition-opacity hover:bg-[#373242] disabled:bg-[#d6cfc2] disabled:text-[#8f877b]"
-                >
-                  <ChevronLeft className="h-5 w-5" />
-                </button>
+              {!isStandaloneReplacement && (
+                <div className="mt-6 flex items-center justify-between border-t border-[#e5dfd2] pt-4">
+                  <button
+                    type="button"
+                    disabled={pageIdx === 0}
+                    onClick={() => handleTurnPage(pageIdx - 1)}
+                    aria-label="Previous page"
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1e1b24] text-white transition-opacity hover:bg-[#373242] disabled:bg-[#d6cfc2] disabled:text-[#8f877b]"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
 
-                <div className="flex items-center gap-3">
-                  {passage.pages.map((p, idx) => {
-                    const active = idx === pageIdx;
-                    const visited = visitedPages[idx];
-                    return (
-                      <button
-                        key={p.pageNumber}
-                        type="button"
-                        onClick={() => handleTurnPage(idx)}
-                        className={`font-num flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold transition-all ${
-                          active
-                            ? 'bg-[#1e1b24] text-white shadow-xs'
-                            : visited
-                              ? 'bg-[#e6dfd1] text-[#1e1b24] hover:bg-[#d8cfc0]'
-                              : 'text-[#6e675e] hover:bg-[#e6dfd1]'
-                        }`}
-                      >
-                        {p.pageNumber}
-                      </button>
-                    );
-                  })}
+                  <div className="flex items-center gap-3">
+                    {passage.pages.map((p, idx) => {
+                      const active = idx === pageIdx;
+                      const visited = visitedPages[idx];
+                      return (
+                        <button
+                          key={p.pageNumber}
+                          type="button"
+                          onClick={() => handleTurnPage(idx)}
+                          className={`font-num flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold transition-all ${
+                            active
+                              ? 'bg-[#1e1b24] text-white shadow-xs'
+                              : visited
+                                ? 'bg-[#e6dfd1] text-[#1e1b24] hover:bg-[#d8cfc0]'
+                                : 'text-[#6e675e] hover:bg-[#e6dfd1]'
+                          }`}
+                        >
+                          {p.pageNumber}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={pageIdx >= passage.pages.length - 1}
+                    onClick={() => handleTurnPage(pageIdx + 1)}
+                    aria-label="Next page"
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1e1b24] text-white transition-opacity hover:bg-[#373242] disabled:bg-[#d6cfc2] disabled:text-[#8f877b]"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
                 </div>
-
-                <button
-                  type="button"
-                  disabled={pageIdx >= passage.pages.length - 1}
-                  onClick={() => handleTurnPage(pageIdx + 1)}
-                  aria-label="Next page"
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1e1b24] text-white transition-opacity hover:bg-[#373242] disabled:bg-[#d6cfc2] disabled:text-[#8f877b]"
-                >
-                  <ChevronRight className="h-5 w-5" />
-                </button>
-              </div>
+              )}
             </div>
 
             {/* RIGHT INTERACTIVE PROMPT & COACHING PANEL */}
@@ -690,7 +810,7 @@ export function IReadyReadingModal({
                       >
                         <Sparkles className="h-5 w-5 text-[#b45309]" />
                         {pageReadSettling
-                          ? 'Finishing Page 3...'
+                          ? `Finishing Page ${currentPage.pageNumber}...`
                           : `Start ${passage.questions.length} i-Ready Questions`}
                         <ArrowRight className="h-5 w-5" />
                       </button>
@@ -701,10 +821,10 @@ export function IReadyReadingModal({
                 /* STAGE 2: QUESTIONS PANEL */
                 <div className="flex flex-1 flex-col justify-between gap-4">
                   <div className="space-y-3.5">
-                    {currentQ.isRetry && (
+                    {currentQ.isReplacement && (
                       <div className="flex items-center gap-2 rounded-2xl bg-[#fef3c7] px-3.5 py-2.5 text-xs font-bold text-[#92400e]">
                         <RotateCcw className="h-4 w-4 shrink-0" />
-                        <span>Comeback Check! Prove you spotted the right evidence this time!</span>
+                        <span>New Replacement Question! Read the fresh passage on the left carefully.</span>
                       </div>
                     )}
 
@@ -748,7 +868,7 @@ export function IReadyReadingModal({
                     {/* Interactive Answer Area */}
                     {currentQ.kind === 'tap_sentence' ? (
                       <div className="space-y-3">
-                        {currentPage.pageNumber !== currentQ.targetPage ? (
+                        {!isStandaloneReplacement && currentPage.pageNumber !== currentQ.targetPage ? (
                           <button
                             type="button"
                             onClick={() => handleTurnPage(currentQ.targetPage - 1)}
@@ -765,11 +885,13 @@ export function IReadyReadingModal({
                               <p className="mt-1 font-medium leading-relaxed text-white">
                                 {selectedSentenceIdx !== null
                                   ? `“${currentPage.sentences[selectedSentenceIdx]}”`
-                                  : `Tap ONE sentence on Page ${currentQ.targetPage} to highlight it here.`}
+                                  : isStandaloneReplacement
+                                    ? 'Tap ONE sentence in the passage on the left to highlight it here.'
+                                    : `Tap ONE sentence on Page ${currentQ.targetPage} to highlight it here.`}
                               </p>
                             </div>
 
-                            {feedback.kind !== 'right' && (
+                            {feedback.kind !== 'right' && !failedOut && (
                               <button
                                 type="button"
                                 disabled={
@@ -790,14 +912,15 @@ export function IReadyReadingModal({
                       <div className="space-y-2.5">
                         {(currentQ.shuffledOptions || []).map((opt) => {
                           const isWrong = eliminatedChoices.includes(opt.text);
-                          const isRight = feedback.kind === 'right' && opt.isCorrect;
-                          const isPaused = !isWrong && !isRight && (readingLock || hintPause);
+                          const isRight = (feedback.kind === 'right' || failedOut) && opt.isCorrect;
+                          const isPaused = !failedOut && !isWrong && !isRight && (readingLock || hintPause);
                           return (
                             <button
                               key={opt.text}
                               type="button"
                               disabled={
                                 feedback.kind === 'right' ||
+                                failedOut ||
                                 isWrong ||
                                 readingLock ||
                                 hintPause
@@ -821,28 +944,34 @@ export function IReadyReadingModal({
                     )}
                   </div>
 
-                  {/* Cat Coaching Hint / Correct Explanation Banner */}
+                  {/* Cat Coaching Hint / 2-Strike Lockout / Correct Explanation Banner */}
                   {feedback.kind !== 'idle' && (
                     <div
                       className={`rounded-2xl border p-4 text-sm font-semibold ${
                         feedback.kind === 'right'
                           ? 'border-[#86efac] bg-[#dcfce7] text-[#14532d]'
-                          : 'border-[#fcd34d] bg-[#fef3c7] text-[#92400e]'
+                          : feedback.kind === 'failed_out'
+                            ? 'border-[#fda4af] bg-[#fff1f2] text-[#9f1239]'
+                            : 'border-[#fcd34d] bg-[#fef3c7] text-[#92400e]'
                       }`}
                     >
                       <div>{feedback.message}</div>
                       {feedback.kind === 'wrong' && hintPause && (
                         <div className="mt-1 text-xs font-bold text-[#b45309]">
-                          🐾 Read {cat.name}’s hint carefully — choices unlock in a moment!
+                          🐾 Read {cat.name}’s hint carefully — 1 last try unlocks in a moment!
                         </div>
                       )}
                       {awaitingManualNext && (
                         <button
                           type="button"
                           onClick={moveToNextQuestion}
-                          className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#166534] px-4 py-2 text-xs font-bold text-white hover:bg-[#14532d]"
+                          className={`mt-3 inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white ${
+                            failedOut
+                              ? 'bg-[#be123c] hover:bg-[#9f1239]'
+                              : 'bg-[#166534] hover:bg-[#14532d]'
+                          }`}
                         >
-                          Got It! Continue
+                          {failedOut ? 'Answer a New Question' : 'Got It! Continue'}
                           <ArrowRight className="h-3.5 w-3.5" />
                         </button>
                       )}
