@@ -39,6 +39,7 @@ import {
   DEFAULT_CAT_HOUSE,
   DEFAULT_DECOR_POSITIONS,
   DEFAULT_PET_CARE,
+  DEN_CARE_COSTS,
   DenLifeEvent,
   GrowthStageId,
   normalizeDecorId,
@@ -76,6 +77,7 @@ import {
 import { stopSpeech } from './utils/audioAndIcon';
 
 const STORAGE_KEY = 'starclan_trail_adventure_v1';
+const GLOBAL_PLAY_TIMER_KEY = 'warrior_global_play_secs_v1';
 
 const DEFAULT_PROGRESS: AdventureProgress = {
   selectedCatId: 'cinderpelt',
@@ -101,7 +103,7 @@ const DEFAULT_PROGRESS: AdventureProgress = {
   catHouse: DEFAULT_CAT_HOUSE,
   ownerProfile: DEFAULT_OWNER_PROFILE,
   readingProfile: DEFAULT_READING_PROFILE,
-  starCoins: 35,
+  starCoins: 20,
   lang: 'en',
   gameDifficulty: 'easy',
 };
@@ -250,13 +252,47 @@ export default function App() {
     challengeRank?: ChallengeRankInfo;
   } | null>(null);
 
-  const [denTimerNonce, setDenTimerNonce] = useState(0);
+  const globalPlaySecondsRef = useRef<number>(
+    (() => {
+      try {
+        const saved = Number(localStorage.getItem(GLOBAL_PLAY_TIMER_KEY) || '0');
+        return Number.isFinite(saved) && saved >= 0 && saved < 60 ? saved : 0;
+      } catch {
+        return 0;
+      }
+    })()
+  );
+  const resetGlobalPlayTimer = useCallback(() => {
+    globalPlaySecondsRef.current = 0;
+    try {
+      localStorage.setItem(GLOBAL_PLAY_TIMER_KEY, '0');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
-  const [readingSetupOpen, setReadingSetupOpen] = useState(false);
+  const [readingSetupOpen, setReadingSetupOpen] = useState<boolean>(
+    () => progress.ownerProfile.initialized
+  );
+  const [isLaunchSetup, setIsLaunchSetup] = useState<boolean>(
+    () => progress.ownerProfile.initialized
+  );
   const mixTurnRef = useRef(0);
 
   const progressRef = useRef(progress);
   progressRef.current = progress;
+
+  // Tracks whether the child is currently in non-quiz app time (ANY tab: Den, Studio, Boutique, Map, Skill Book).
+  // Switching tabs or opening Boutique NEVER bypasses or resets the global learning timer!
+  const globalTimerActiveRef = useRef(false);
+  globalTimerActiveRef.current = Boolean(
+    progress.ownerProfile.initialized &&
+      !playingSession &&
+      !pendingGate &&
+      !activeReadingSession &&
+      !readingSetupOpen
+  );
 
   const resolveSessionKind = useCallback(
     (mode: LearningPracticeMode): 'informational' | 'literature' | 'vocabulary' => {
@@ -275,54 +311,49 @@ export default function App() {
     []
   );
 
-  // Silent 2-minute background timer while playing in Clan Den -> pops Reading or Word Gate matching active mode!
+  // Silent GLOBAL app-wide 1-minute (60s) learning timer -> works across ALL tabs (Den, Studio, Boutique, Map).
+  // Persisted to localStorage so switching tabs or refreshing never bypasses i-Ready practice!
   useEffect(() => {
-    if (
-      activeTab !== 'house' ||
-      playingSession ||
-      pendingGate ||
-      activeReadingSession ||
-      wardrobeOpen ||
-      readingSetupOpen ||
-      !progress.ownerProfile.initialized
-    ) {
-      return;
-    }
-    const DEN_PLAY_LIMIT_MS = 120_000;
-    const id = window.setTimeout(() => {
-      const rp = progressRef.current.readingProfile;
-      const kind = resolveSessionKind(rp.practiceMode);
-      const nextLvl =
-        ADVENTURE_LEVELS[Math.floor(Math.random() * ADVENTURE_LEVELS.length)];
-      if (kind === 'vocabulary') {
-        setPendingGate({
-          level: nextLvl,
-          starsEarned: 3,
-          isDaily: false,
-          fromDen: true,
-        });
-      } else {
-        const passage = pickReadingPassage(kind, rp.ireadyScore, rp.completedPassageIds);
-        setActiveReadingSession({
-          passage,
-          context: 'den_break',
-          level: nextLvl,
-          starsEarned: 3,
-        });
+    const GLOBAL_PLAY_LIMIT_SECONDS = 60;
+    const id = window.setInterval(() => {
+      if (!globalTimerActiveRef.current) {
+        return;
       }
-    }, DEN_PLAY_LIMIT_MS);
-    return () => window.clearTimeout(id);
-  }, [
-    activeTab,
-    playingSession,
-    pendingGate,
-    activeReadingSession,
-    wardrobeOpen,
-    readingSetupOpen,
-    progress.ownerProfile.initialized,
-    denTimerNonce,
-    resolveSessionKind,
-  ]);
+      globalPlaySecondsRef.current += 1;
+      try {
+        localStorage.setItem(GLOBAL_PLAY_TIMER_KEY, String(globalPlaySecondsRef.current));
+      } catch {
+        // Ignore storage errors
+      }
+      if (globalPlaySecondsRef.current >= GLOBAL_PLAY_LIMIT_SECONDS) {
+        resetGlobalPlayTimer();
+        stopSpeech();
+        setWardrobeOpen(false);
+        setPendingStart(null);
+        const rp = progressRef.current.readingProfile;
+        const kind = resolveSessionKind(rp.practiceMode);
+        const nextLvl =
+          ADVENTURE_LEVELS[Math.floor(Math.random() * ADVENTURE_LEVELS.length)];
+        if (kind === 'vocabulary') {
+          setPendingGate({
+            level: nextLvl,
+            starsEarned: 3,
+            isDaily: false,
+            fromDen: true,
+          });
+        } else {
+          const passage = pickReadingPassage(kind, rp.ireadyScore, rp.completedPassageIds);
+          setActiveReadingSession({
+            passage,
+            context: 'den_break',
+            level: nextLvl,
+            starsEarned: 3,
+          });
+        }
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [resolveSessionKind, resetGlobalPlayTimer]);
 
   useEffect(() => {
     try {
@@ -436,7 +467,7 @@ export default function App() {
       },
       readingProfile: {
         ...prev.readingProfile,
-        ireadyScore: Math.min(650, prev.readingProfile.ireadyScore + rank.scoreBoost),
+        ireadyScore: Math.min(680, prev.readingProfile.ireadyScore + rank.scoreBoost),
         challengeLevel: Math.min(10, prev.readingProfile.challengeLevel + 1),
         practicesSinceChallenge: 0,
         scoreConfigured: true,
@@ -473,7 +504,7 @@ export default function App() {
       ...prev,
       readingProfile: {
         ...prev.readingProfile,
-        ireadyScore: Math.max(420, Math.min(650, Math.round(updates.ireadyScore))),
+        ireadyScore: Math.max(360, Math.min(680, Math.round(updates.ireadyScore))),
         practiceMode: updates.practiceMode,
         scoreConfigured: true,
       },
@@ -505,6 +536,7 @@ export default function App() {
   const handleStartLevelUpChallenge = () => {
     stopSpeech();
     setReadingSetupOpen(false);
+    setIsLaunchSetup(false);
     setPendingStart(null);
     setPlayingSession(null);
     setPendingGate(null);
@@ -590,7 +622,7 @@ export default function App() {
           ...prev.readingProfile,
           completedPassageIds: nextPassageIds,
           readingQuestionsCorrect: nextQuestionsCorrect,
-          ireadyScore: Math.min(650, prev.readingProfile.ireadyScore + result.scoreDelta),
+          ireadyScore: Math.min(680, prev.readingProfile.ireadyScore + result.scoreDelta),
           practicesSinceChallenge: prev.readingProfile.practicesSinceChallenge + 1,
           scoreConfigured: true,
         },
@@ -606,7 +638,7 @@ export default function App() {
             petHearts: nextState.catHouse.petHearts + 3,
             petCare: {
               ...nextState.catHouse.petCare,
-              bondXp: nextState.catHouse.petCare.bondXp + 28,
+              bondXp: nextState.catHouse.petCare.bondXp + 14,
               lastUpdatedAt: Date.now(),
             },
           },
@@ -621,7 +653,7 @@ export default function App() {
             ...nextState.catHouse,
             petCare: {
               ...nextState.catHouse.petCare,
-              bondXp: nextState.catHouse.petCare.bondXp + 18,
+              bondXp: nextState.catHouse.petCare.bondXp + 10,
               lastUpdatedAt: Date.now(),
             },
           },
@@ -689,7 +721,7 @@ export default function App() {
           ...nextState.catHouse,
           petCare: {
             ...nextState.catHouse.petCare,
-            bondXp: nextState.catHouse.petCare.bondXp + 18,
+            bondXp: nextState.catHouse.petCare.bondXp + 10,
             lastUpdatedAt: Date.now(),
           },
         },
@@ -699,9 +731,7 @@ export default function App() {
     if (awardedChest) {
       setActiveReadingSession((curr) => (curr ? { ...curr, realmChestAwarded: true } : null));
     }
-    if (session.context === 'den_break') {
-      setDenTimerNonce((n) => n + 1);
-    }
+    resetGlobalPlayTimer();
   };
 
   const handleMarkLearned = (wordIds: string[], skillIds: string[]) => {
@@ -833,7 +863,7 @@ export default function App() {
       const nextReadingProfile = {
         ...prev.readingProfile,
         practicesSinceChallenge: prev.readingProfile.practicesSinceChallenge + 1,
-        ireadyScore: Math.min(650, prev.readingProfile.ireadyScore + 3),
+        ireadyScore: Math.min(680, prev.readingProfile.ireadyScore + 3),
       };
 
       if (pendingGate.isBossChallenge && pendingGate.challengeRank) {
@@ -867,7 +897,7 @@ export default function App() {
             petHearts: prev.catHouse.petHearts + 3,
             petCare: {
               ...prev.catHouse.petCare,
-              bondXp: prev.catHouse.petCare.bondXp + 25,
+              bondXp: prev.catHouse.petCare.bondXp + 14,
               lastUpdatedAt: Date.now(),
             },
           },
@@ -948,6 +978,7 @@ export default function App() {
     if (awardedChest) {
       setPendingGate((curr) => (curr ? { ...curr, realmChestAwarded: true } : null));
     }
+    resetGlobalPlayTimer();
   };
 
   const handleSkillBookAnswered = (skillId: string, earnedBonusCoins: number) => {
@@ -1105,7 +1136,7 @@ export default function App() {
         petCare: {
           ...prev.catHouse.petCare,
           happiness: Math.min(100, prev.catHouse.petCare.happiness + 6),
-          bondXp: prev.catHouse.petCare.bondXp + 4,
+          bondXp: prev.catHouse.petCare.bondXp + 1,
           lastUpdatedAt: Date.now(),
         },
       },
@@ -1134,49 +1165,76 @@ export default function App() {
   };
 
   const handlePlayWithPet = () => {
-    setProgress((prev) => ({
-      ...prev,
-      catHouse: {
-        ...prev.catHouse,
-        petHearts: prev.catHouse.petHearts + 1,
-        petCare: {
-          ...prev.catHouse.petCare,
-          happiness: Math.min(100, prev.catHouse.petCare.happiness + 22),
-          energy: Math.max(20, prev.catHouse.petCare.energy - 8),
-          hunger: Math.max(20, prev.catHouse.petCare.hunger - 5),
-          bondXp: prev.catHouse.petCare.bondXp + 14,
-          lastUpdatedAt: Date.now(),
+    setProgress((prev) => {
+      if (prev.starCoins < DEN_CARE_COSTS.play) return prev;
+      return {
+        ...prev,
+        starCoins: prev.starCoins - DEN_CARE_COSTS.play,
+        catHouse: {
+          ...prev.catHouse,
+          petHearts: prev.catHouse.petHearts + 1,
+          petCare: {
+            ...prev.catHouse.petCare,
+            happiness: Math.min(100, prev.catHouse.petCare.happiness + 22),
+            energy: Math.max(20, prev.catHouse.petCare.energy - 8),
+            hunger: Math.max(20, prev.catHouse.petCare.hunger - 5),
+            bondXp: prev.catHouse.petCare.bondXp + 3,
+            lastUpdatedAt: Date.now(),
+          },
         },
-      },
-    }));
+      };
+    });
   };
 
   const handleBrushPet = () => {
-    setProgress((prev) => ({
-      ...prev,
-      catHouse: {
-        ...prev.catHouse,
-        petHearts: prev.catHouse.petHearts + 1,
-        petCare: {
-          ...prev.catHouse.petCare,
-          cleanliness: Math.min(100, prev.catHouse.petCare.cleanliness + 26),
-          happiness: Math.min(100, prev.catHouse.petCare.happiness + 12),
-          bondXp: prev.catHouse.petCare.bondXp + 12,
-          lastUpdatedAt: Date.now(),
+    setProgress((prev) => {
+      if (prev.starCoins < DEN_CARE_COSTS.groom) return prev;
+      return {
+        ...prev,
+        starCoins: prev.starCoins - DEN_CARE_COSTS.groom,
+        catHouse: {
+          ...prev.catHouse,
+          petHearts: prev.catHouse.petHearts + 1,
+          petCare: {
+            ...prev.catHouse.petCare,
+            cleanliness: Math.min(100, prev.catHouse.petCare.cleanliness + 26),
+            happiness: Math.min(100, prev.catHouse.petCare.happiness + 12),
+            bondXp: prev.catHouse.petCare.bondXp + 3,
+            lastUpdatedAt: Date.now(),
+          },
         },
-      },
-    }));
+      };
+    });
   };
 
   const handleNapPet = () => {
+    setProgress((prev) => {
+      if (prev.starCoins < DEN_CARE_COSTS.nap) return prev;
+      return {
+        ...prev,
+        starCoins: prev.starCoins - DEN_CARE_COSTS.nap,
+        catHouse: {
+          ...prev.catHouse,
+          petCare: {
+            ...prev.catHouse.petCare,
+            energy: Math.min(100, prev.catHouse.petCare.energy + 35),
+            bondXp: prev.catHouse.petCare.bondXp + 3,
+            lastUpdatedAt: Date.now(),
+          },
+        },
+      };
+    });
+  };
+
+  const handleResetCatToKitten = () => {
     setProgress((prev) => ({
       ...prev,
       catHouse: {
         ...prev.catHouse,
         petCare: {
           ...prev.catHouse.petCare,
-          energy: Math.min(100, prev.catHouse.petCare.energy + 35),
-          bondXp: prev.catHouse.petCare.bondXp + 12,
+          bondXp: 0,
+          seenGrowthStages: [],
           lastUpdatedAt: Date.now(),
         },
       },
@@ -1211,6 +1269,8 @@ export default function App() {
 
   const handleResolveDenEvent = (event: DenLifeEvent, catName: string) => {
     setProgress((prev) => {
+      const cost = event.isIllness ? DEN_CARE_COSTS.healEvent : 0;
+      if (prev.starCoins < cost) return prev;
       const existingLog = prev.catHouse.petCare.lifeLog || [];
       const logEntry: PetLifeLogEntry = {
         id: `${event.kind}-${Date.now()}`,
@@ -1220,7 +1280,7 @@ export default function App() {
       };
       return {
         ...prev,
-        starCoins: prev.starCoins + event.bonusCoins,
+        starCoins: prev.starCoins - cost,
         catHouse: {
           ...prev.catHouse,
           petHearts: prev.catHouse.petHearts + 2,
@@ -1335,7 +1395,7 @@ export default function App() {
         readingProfile: {
           ...prev.readingProfile,
           ireadyScore: Math.min(
-            650,
+            680,
             prev.readingProfile.ireadyScore + (opts.wasFirstTry ? 2 : 0)
           ),
           practicesSinceChallenge:
@@ -1355,8 +1415,6 @@ export default function App() {
         },
       };
     });
-    // Reset the silent 2-minute Den timer since player just practiced reading in chat!
-    setDenTimerNonce((n) => n + 1);
   };
 
   // Owner Avatar & Fashion Boutique Handlers
@@ -1373,7 +1431,7 @@ export default function App() {
       ...prev,
       readingProfile: {
         ...prev.readingProfile,
-        ireadyScore: Math.max(420, Math.min(650, Math.round(draft.ireadyScore))),
+        ireadyScore: Math.max(360, Math.min(680, Math.round(draft.ireadyScore))),
         practiceMode: draft.practiceMode,
         scoreConfigured: true,
       },
@@ -1808,8 +1866,13 @@ export default function App() {
             onEarnBonusCoins={handleEarnBonusCoins}
             onOpenStudio={() => navigateTab('studio')}
             onOpenWardrobe={() => setWardrobeOpen(true)}
-            onOpenReadingSetup={() => setReadingSetupOpen(true)}
+            onOpenReadingSetup={() => {
+              setIsLaunchSetup(false);
+              setReadingSetupOpen(true);
+            }}
             onStartLevelUpChallenge={handleStartLevelUpChallenge}
+            onEarnCoinsStudy={handleStartQuickPractice}
+            onResetCatToKitten={handleResetCatToKitten}
           />
         ) : activeTab === 'studio' ? (
           <CatStudioView
@@ -1967,9 +2030,13 @@ export default function App() {
         <ReadingSetupModal
           readingProfile={progress.readingProfile}
           ownerName={progress.ownerProfile.name || 'Jessica'}
+          isLaunchScreen={isLaunchSetup}
           onSaveProfile={handleSaveReadingProfile}
           onLaunchChallenge={handleStartLevelUpChallenge}
-          onClose={() => setReadingSetupOpen(false)}
+          onClose={() => {
+            setReadingSetupOpen(false);
+            setIsLaunchSetup(false);
+          }}
         />
       )}
 

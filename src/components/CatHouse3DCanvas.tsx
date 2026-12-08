@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
-import pixarCatEatImg from '../assets/images/pixar_cat_eat_1796533536557.jpg';
-import pixarCatIdleImg from '../assets/images/pixar_cat_hero_sit_1796599920459.jpg';
-import pixarCatPlayImg from '../assets/images/pixar_cat_play_1796533537767.jpg';
-import pixarCatSleepImg from '../assets/images/pixar_cat_sleep_1796533538895.jpg';
-import { AdventureProgress, CompanionKitItem } from '../data/adventureData';
+import {
+  AdventureProgress,
+  CAT_PORTRAIT_IMAGES,
+  CompanionKitItem,
+} from '../data/adventureData';
 import {
   BABY_KITTEN_IMG,
   CatHouseSlot,
@@ -48,15 +48,8 @@ interface CatHouse3DCanvasProps {
 
 type CatPose = 'idle' | 'eat' | 'play' | 'sleep' | 'kitten';
 
-const POSE_URLS: Record<CatPose, string> = {
-  idle: pixarCatIdleImg,
-  eat: pixarCatEatImg,
-  play: pixarCatPlayImg,
-  sleep: pixarCatSleepImg,
-  kitten: BABY_KITTEN_IMG,
-};
-
-const rawPoseImages: Partial<Record<CatPose, HTMLImageElement>> = {};
+const rawPortraitImages: Record<string, HTMLImageElement> = {};
+let rawKittenImage: HTMLImageElement | null = null;
 const rawItemImages: Record<string, HTMLImageElement> = {};
 const processedSpriteCache = new Map<string, HTMLCanvasElement>();
 const processedPropCache = new Map<string, HTMLCanvasElement>();
@@ -418,6 +411,31 @@ function getProcessedPropSprite(itemId: string): HTMLCanvasElement | null {
   return canvas;
 }
 
+/**
+ * Extracts each authentic home-page colored-pencil Warrior Cat portrait cleanly
+ * with pure-white outer flood-fill removal so white fur chests & whiskers stay intact!
+ */
+function getProcessedPortraitSprite(catId: string): HTMLCanvasElement | null {
+  const img = rawPortraitImages[catId];
+  if (!img) return null;
+  const cacheKey = `pencil_portrait_v1:${catId}`;
+  const cached = processedSpriteCache.get(cacheKey);
+  if (cached) return cached;
+
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(img, 0, 0, size, size);
+
+  const imgData = ctx.getImageData(0, 0, size, size);
+  stripWhiteStudioBackground(imgData.data, size, false);
+  ctx.putImageData(imgData, 0, 0);
+  processedSpriteCache.set(cacheKey, canvas);
+  return canvas;
+}
+
 function getProcessedSprite(
   pose: CatPose,
   coatKey: string,
@@ -425,17 +443,30 @@ function getProcessedSprite(
   eyeHex: string,
   keepNaturalGinger: boolean
 ): HTMLCanvasElement | null {
-  const img = rawPoseImages[pose];
-  if (!img) return null;
-  const cacheKey = `v4:${pose}:${coatKey}`;
+  // Authentic home-page colored-pencil Warrior Cat portraits for Apprentice / Young / Adult & Guests!
+  if (pose !== 'kitten' && !coatKey.startsWith('kit_')) {
+    const portrait = getProcessedPortraitSprite(coatKey);
+    if (portrait) return portrait;
+  }
+
+  // Colored-pencil Baby Kitten (tinted gently per cat coat or natural warm ginger!)
+  if (!rawKittenImage) return null;
+  const cacheKey = `pencil_kit_v1:${coatKey}`;
   const cached = processedSpriteCache.get(cacheKey);
   if (cached) return cached;
-  const built = buildTransparentPixarSprite(img, pose, coatKey, furHex, eyeHex, keepNaturalGinger);
+  const built = buildTransparentPixarSprite(
+    rawKittenImage,
+    'kitten',
+    coatKey,
+    furHex,
+    eyeHex,
+    keepNaturalGinger
+  );
   processedSpriteCache.set(cacheKey, built);
   return built;
 }
 
-const NATURAL_GINGER_IDS = new Set(['firestar', 'squirrelflight']);
+const NATURAL_GINGER_IDS = new Set(['firestar', 'squirrelflight', 'leafpool']);
 
 interface FloatingEffect {
   x: number;
@@ -1042,19 +1073,25 @@ export function CatHouse3DCanvas({
     propHitboxes: [] as PropHitbox[],
   });
 
-  // Preload Pixar 3D cat poses (including distinct Baby Kitten sprite!) AND all unique Pixar 3D Den furniture
+  // Preload all authentic home-page colored-pencil Warrior Cat portraits, colored-pencil baby kitten, AND Den furniture
   useEffect(() => {
-    const poses: CatPose[] = ['idle', 'eat', 'play', 'sleep', 'kitten'];
-    Promise.all(
-      poses.map((pose) =>
-        rawPoseImages[pose]
-          ? Promise.resolve(rawPoseImages[pose]!)
-          : loadImage(POSE_URLS[pose]).then((img) => {
-              rawPoseImages[pose] = img;
-              return img;
-            })
-      )
-    ).catch(() => {});
+    if (!rawKittenImage) {
+      loadImage(BABY_KITTEN_IMG)
+        .then((img) => {
+          rawKittenImage = img;
+        })
+        .catch(() => {});
+    }
+
+    Object.entries(CAT_PORTRAIT_IMAGES).forEach(([catId, url]) => {
+      if (!rawPortraitImages[catId]) {
+        loadImage(url)
+          .then((img) => {
+            rawPortraitImages[catId] = img;
+          })
+          .catch(() => {});
+      }
+    });
 
     Object.entries(DEN_ITEM_IMAGES).forEach(([itemId, url]) => {
       if (!rawItemImages[itemId]) {
@@ -2294,67 +2331,161 @@ export function CatHouse3DCanvas({
           const breathe =
             activePose === 'sleep' ? Math.sin(t * 1.6) * 0.032 : Math.sin(t * 2.4) * 0.018;
 
-          const liftY = petBounce + walkHop + playArc + danceBounce + sim.perchLift;
+          const isSwimScene = curScene === 'swim';
+          const isDiveScene = curScene === 'dive';
+          const isWalkScene = curScene === 'walk';
+
+          const swimBob = isSwimScene ? Math.sin(t * 2.8) * 6 : 0;
+          const diveLeap =
+            isDiveScene && (sim.actionMode === 'play' || sim.actionMode === 'dance')
+              ? Math.abs(Math.sin(t * 5.2)) * 42
+              : isDiveScene
+                ? Math.sin(t * 2.4) * 5
+                : 0;
+          const walkStrollBob = isWalkScene ? Math.abs(Math.sin(t * 5.6)) * 6 : 0;
+
+          const liftY =
+            petBounce +
+            walkHop +
+            playArc +
+            danceBounce +
+            sim.perchLift +
+            diveLeap +
+            walkStrollBob;
           const shadowShrink = Math.max(0.72, 1 - liftY / 160);
 
-          ctx.save();
-          // Soft multi-layer Pixar cobblestone ambient occlusion + warm contact shadow
-          const outerRx = drawSize * (activePose === 'sleep' ? 0.42 : 0.36) * shadowShrink;
-          const outerRy = drawSize * 0.098 * shadowShrink;
-          const shGrad = ctx.createRadialGradient(mainX, mainY + 4, 4, mainX, mainY + 4, outerRx);
-          shGrad.addColorStop(0, 'rgba(28, 15, 8, 0.38)');
-          shGrad.addColorStop(0.55, 'rgba(36, 19, 10, 0.22)');
-          shGrad.addColorStop(1, 'rgba(36, 19, 10, 0)');
-          ctx.fillStyle = shGrad;
-          ctx.beginPath();
-          ctx.ellipse(mainX, mainY + 4, outerRx, outerRy, 0, 0, Math.PI * 2);
-          ctx.fill();
+          // In "Cat Walk with Jessica" scene, draw a cute curved cat leash from Jessica's outstretched hand to her cat!
+          if (isWalkScene) {
+            const handX = w * 0.464;
+            const handY = h * 0.562;
+            const collarX = mainX - drawSize * 0.14;
+            const collarY = mainY - liftY - drawSize * 0.44;
+            const sagX = (handX + collarX) * 0.5;
+            const sagY = Math.max(handY, collarY) + Math.min(36, h * 0.065) + Math.sin(t * 5.6) * 3;
 
-          ctx.fillStyle = 'rgba(24, 12, 6, 0.26)';
-          ctx.beginPath();
-          ctx.ellipse(
-            mainX,
-            mainY + 2,
-            drawSize * (activePose === 'sleep' ? 0.26 : 0.22) * shadowShrink,
-            drawSize * 0.052 * shadowShrink,
-            0,
-            0,
-            Math.PI * 2
-          );
-          ctx.fill();
-          ctx.restore();
+            ctx.save();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+            ctx.lineWidth = 5.5;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(handX, handY);
+            ctx.quadraticCurveTo(sagX, sagY, collarX, collarY);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#e15b86';
+            ctx.lineWidth = 3.2;
+            ctx.beginPath();
+            ctx.moveTo(handX, handY);
+            ctx.quadraticCurveTo(sagX, sagY, collarX, collarY);
+            ctx.stroke();
+
+            // Little golden clasp where leash attaches to cat collar
+            ctx.fillStyle = '#fbbf24';
+            ctx.strokeStyle = '#92400e';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(collarX, collarY, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // In "Swimming with Jessica" or "Diving with Jessica" scenes, draw animated sparkling water ripples!
+          if (isSwimScene || isDiveScene) {
+            ctx.save();
+            const rippleBaseY = mainY + 4;
+            for (let r = 0; r < 2; r++) {
+              const phase = (t * 0.75 + r * 0.5) % 1;
+              const rx = drawSize * (0.28 + phase * 0.34);
+              const ry = drawSize * (0.07 + phase * 0.085);
+              ctx.strokeStyle = `rgba(255, 255, 255, ${(1 - phase) * 0.72})`;
+              ctx.lineWidth = 2.6 - phase * 1.4;
+              ctx.beginPath();
+              ctx.ellipse(mainX, rippleBaseY, rx, ry, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            ctx.restore();
+          } else {
+            ctx.save();
+            // Soft warm ambient occlusion + contact shadow grounded on floor/path
+            const outerRx = drawSize * (activePose === 'sleep' ? 0.42 : 0.36) * shadowShrink;
+            const outerRy = drawSize * 0.098 * shadowShrink;
+            const shGrad = ctx.createRadialGradient(mainX, mainY + 4, 4, mainX, mainY + 4, outerRx);
+            shGrad.addColorStop(0, 'rgba(28, 15, 8, 0.34)');
+            shGrad.addColorStop(0.55, 'rgba(36, 19, 10, 0.18)');
+            shGrad.addColorStop(1, 'rgba(36, 19, 10, 0)');
+            ctx.fillStyle = shGrad;
+            ctx.beginPath();
+            ctx.ellipse(mainX, mainY + 4, outerRx, outerRy, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = 'rgba(24, 12, 6, 0.22)';
+            ctx.beginPath();
+            ctx.ellipse(
+              mainX,
+              mainY + 2,
+              drawSize * (activePose === 'sleep' ? 0.26 : 0.22) * shadowShrink,
+              drawSize * 0.052 * shadowShrink,
+              0,
+              0,
+              Math.PI * 2
+            );
+            ctx.fill();
+            ctx.restore();
+          }
 
           if (mainSprite) {
             ctx.save();
-            ctx.translate(mainX + sickShiverX, mainY - liftY + eatBob);
-            ctx.rotate(walkTilt + brushSway + danceTilt);
+            ctx.translate(mainX + sickShiverX, mainY - liftY + eatBob + swimBob);
+            ctx.rotate(
+              walkTilt +
+                brushSway +
+                danceTilt +
+                (isSwimScene ? Math.sin(t * 2.2) * 0.045 : 0) +
+                (isWalkScene ? Math.sin(t * 5.6) * 0.035 : 0)
+            );
+            const sleepSquash = activePose === 'sleep' ? 0.88 : 1;
             const sx = sim.facing * (1 - breathe * 0.45 + (petBounce > 0 ? 0.04 : 0));
-            const sy = 1 + breathe + (petBounce > 0 ? 0.03 : 0);
+            const sy = (1 + breathe + (petBounce > 0 ? 0.03 : 0)) * sleepSquash;
             ctx.scale(sx, sy);
 
             if (activePose === 'idle') {
               drawBackAccessory(ctx, curEquipped.back, drawSize, drawSize, t);
             }
 
-            // Subtle Pixar film lighting harmonization so cat blends naturally into the sunlit arched den
+            // Subtle warm storybook lighting harmonization
             if (isInDen && curThemeId === 'oak_den') {
-              ctx.filter = 'brightness(1.03) saturate(1.06) drop-shadow(0 6px 14px rgba(255, 200, 110, 0.22))';
+              ctx.filter = 'brightness(1.02) drop-shadow(0 6px 12px rgba(40, 22, 10, 0.18))';
             } else if (isInDen && curThemeId === 'blossom_den') {
-              ctx.filter = 'brightness(1.04) saturate(1.04) drop-shadow(0 6px 14px rgba(255, 195, 215, 0.22))';
+              ctx.filter = 'brightness(1.03) drop-shadow(0 6px 12px rgba(80, 35, 55, 0.18))';
             } else if (isInDen && curThemeId === 'starclan_den') {
-              ctx.filter = 'brightness(0.95) saturate(1.02) drop-shadow(0 6px 14px rgba(170, 195, 255, 0.26))';
+              ctx.filter = 'brightness(0.95) drop-shadow(0 6px 14px rgba(140, 175, 255, 0.26))';
+            } else {
+              ctx.filter = 'drop-shadow(0 5px 10px rgba(32, 22, 16, 0.22))';
             }
 
-            const bottomRatio =
-              activePose === 'eat'
-                ? 0.87
-                : activePose === 'sleep'
-                  ? 0.88
-                  : activePose === 'play'
-                    ? 0.86
-                    : 0.915;
+            const bottomRatio = isSwimScene ? 0.78 : 0.90;
             ctx.drawImage(mainSprite, -drawSize * 0.5, -drawSize * bottomRatio, drawSize, drawSize);
             ctx.filter = 'none';
+
+            // Cute glossy food bowl right in front of the cat when eating!
+            if (activePose === 'eat') {
+              ctx.save();
+              ctx.scale(sim.facing, 1);
+              const bowlY = -drawSize * 0.04;
+              ctx.fillStyle = '#fef3c7';
+              ctx.strokeStyle = '#d97706';
+              ctx.lineWidth = 2.2;
+              ctx.beginPath();
+              ctx.ellipse(drawSize * 0.16, bowlY, drawSize * 0.14, drawSize * 0.055, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = '#e07a3f';
+              ctx.beginPath();
+              ctx.ellipse(drawSize * 0.16, bowlY - 2, drawSize * 0.1, drawSize * 0.032, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            }
 
             drawFrontAccessories(ctx, curEquipped, drawSize, drawSize, activePose);
 

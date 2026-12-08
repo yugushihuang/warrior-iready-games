@@ -364,37 +364,58 @@ export function OwnerWardrobeModal({
                         <Target className="h-4 w-4" />
                         1. What is your current i-Ready Reading Score?
                       </div>
-                      <span className="font-num rounded-xl bg-[#e6f5ee] px-3 py-1 text-base font-bold text-[#14532d]">
-                        {draftScore} · {getScoreBandLabel(draftScore)}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min={360}
+                          max={680}
+                          value={draftScore}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (!Number.isNaN(val)) setDraftScore(val);
+                          }}
+                          onBlur={() =>
+                            setDraftScore((s) => Math.max(360, Math.min(680, Math.round(s || 515))))
+                          }
+                          aria-label="Exact i-Ready Reading Score"
+                          className="font-num w-18 rounded-xl border border-[#1e7844]/40 bg-[#e6f5ee] px-2 py-1 text-center text-sm font-bold text-[#14532d] focus:border-[#1e7844] focus:outline-none"
+                        />
+                        <span className="text-xs font-bold text-[#14532d]">
+                          {getScoreBandLabel(draftScore)}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="mt-3">
                       <input
                         type="range"
-                        min={420}
-                        max={640}
-                        step={5}
-                        value={draftScore}
+                        min={360}
+                        max={660}
+                        step={1}
+                        value={Math.max(360, Math.min(660, draftScore))}
                         onChange={(e) => setDraftScore(Number(e.target.value))}
                         aria-label="Current i-Ready Reading Score"
                         className="h-2.5 w-full cursor-pointer accent-[#1e7844]"
                       />
                       <div className="mt-1 flex justify-between text-[11px] font-semibold text-[#7f748c]">
-                        <span>420 (Gr. 1–2)</span>
-                        <span>510 (Early Gr. 3)</span>
-                        <span>560+ (Gr. 4–5)</span>
+                        <span>362 (Gr. K)</span>
+                        <span>434 (Gr. 1)</span>
+                        <span>489 (Gr. 2)</span>
+                        <span>545 (Gr. 3)</span>
+                        <span>579+ (Gr. 4–5)</span>
                       </div>
                     </div>
 
-                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">
                       {[
-                        { score: 465, label: '465', sub: 'Grade 1–2' },
-                        { score: 510, label: '510', sub: 'Early Gr. 3' },
-                        { score: 545, label: '545', sub: 'Mid–Late Gr. 3' },
-                        { score: 585, label: '585', sub: 'Grade 4–5' },
+                        { score: 410, label: '410', sub: 'Grade K' },
+                        { score: 465, label: '465', sub: 'Grade 1' },
+                        { score: 515, label: '515', sub: 'Grade 2' },
+                        { score: 550, label: '550', sub: 'Grade 3' },
+                        { score: 585, label: '585', sub: 'Grade 4' },
+                        { score: 615, label: '615', sub: 'Grade 5+' },
                       ].map((p) => {
-                        const selected = Math.abs(draftScore - p.score) <= 10;
+                        const selected = Math.abs(draftScore - p.score) <= 12;
                         return (
                           <button
                             key={p.score}
@@ -403,7 +424,7 @@ export function OwnerWardrobeModal({
                               playBattleSfx('correct');
                               setDraftScore(p.score);
                             }}
-                            className={`rounded-xl border px-3 py-2 text-center transition-colors ${
+                            className={`rounded-xl border px-2 py-2 text-center transition-colors ${
                               selected
                                 ? 'border-[#1e7844] bg-[#eefaf3] text-[#14532d]'
                                 : 'border-[#e6dccf] bg-[#faf6f0] text-[#5d5368] hover:border-[#1e7844]/50'

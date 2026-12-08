@@ -20,7 +20,7 @@ export interface ReadingProfile {
 }
 
 export const DEFAULT_READING_PROFILE: ReadingProfile = {
-  ireadyScore: 510,
+  ireadyScore: 515,
   practiceMode: 'informational',
   challengeLevel: 1,
   practicesSinceChallenge: 0,
@@ -29,19 +29,43 @@ export const DEFAULT_READING_PROFILE: ReadingProfile = {
   scoreConfigured: false,
 };
 
+/**
+ * Maps official Curriculum Associates i-Ready Reading scale score (360–680)
+ * to our 3 reading passage complexity bands:
+ *  - Band 1 (< 513): Grade K – Early Grade 2
+ *  - Band 2 (513–560): Mid Grade 2 – Mid Grade 3
+ *  - Band 3 (561+): Late Grade 3 – Grade 5+
+ */
 export function getScoreBand(score: number): IReadyScoreBand {
-  if (score >= 560) return 3;
-  if (score >= 500) return 2;
+  if (score >= 561) return 3;
+  if (score >= 513) return 2;
   return 1;
 }
 
+/**
+ * Official Curriculum Associates i-Ready Diagnostic Reading Overall Scale Score Placement Table:
+ * - Kindergarten: Early 362–395, Mid/Late 396–433
+ * - Grade 1: Early 434–457, Mid/Late 458–488
+ * - Grade 2: Early 489–512, Mid/Late 513–536
+ * - Grade 3: Early 511–544 (537–544 above Gr.2 Mid), Mid 545–560, Late 561–602
+ * - Grade 4: Early 557–578, Mid 579–602, Late 603–629
+ * - Grade 5: Early 581–608, Mid 609–629, Late 630–640
+ * - Grade 6+: 630+
+ */
 export function getScoreBandLabel(score: number): string {
-  if (score >= 590) return 'Grade 5 Level (590+)';
-  if (score >= 560) return 'Grade 4 Level (560–589)';
-  if (score >= 530) return 'Mid–Late Grade 3 (530–559)';
-  if (score >= 500) return 'Early Grade 3 (500–529)';
-  if (score >= 470) return 'Late Grade 2 (470–499)';
-  return 'Grade 1–2 Foundation (420–469)';
+  if (score >= 630) return 'Grade 6+ (630+)';
+  if (score >= 609) return 'Mid Grade 5 (609–629)';
+  if (score >= 603) return 'Late Gr. 4 / Early Gr. 5 (603–608)';
+  if (score >= 579) return 'Mid Grade 4 (579–602)';
+  if (score >= 561) return 'Late Gr. 3 / Early Gr. 4 (561–578)';
+  if (score >= 545) return 'Mid Grade 3 (545–560)';
+  if (score >= 537) return 'Late Gr. 2 / Early Gr. 3 (537–544)';
+  if (score >= 513) return 'Mid Grade 2 (513–536)';
+  if (score >= 489) return 'Early Grade 2 (489–512)';
+  if (score >= 458) return 'Mid–Late Grade 1 (458–488)';
+  if (score >= 434) return 'Early Grade 1 (434–457)';
+  if (score >= 396) return 'Mid–Late Kindergarten (396–433)';
+  return 'Early Kindergarten (362–395)';
 }
 
 export function getPracticeModeLabel(mode: LearningPracticeMode): string {
@@ -61,7 +85,7 @@ export function normalizeReadingProfile(raw?: Partial<ReadingProfile> | null): R
   if (!raw) return { ...DEFAULT_READING_PROFILE };
   const score =
     typeof raw.ireadyScore === 'number' && !Number.isNaN(raw.ireadyScore)
-      ? Math.max(420, Math.min(650, Math.round(raw.ireadyScore)))
+      ? Math.max(360, Math.min(680, Math.round(raw.ireadyScore)))
       : DEFAULT_READING_PROFILE.ireadyScore;
   const mode: LearningPracticeMode =
     raw.practiceMode === 'informational' ||
@@ -116,7 +140,7 @@ export const CHALLENGE_RANKS: ChallengeRankInfo[] = [
     practicesRequired: 2,
     scoreBoost: 10,
     rewardCoins: 40,
-    rewardCatXp: 35,
+    rewardCatXp: 20,
     unlockLabel: 'Blush Silk Bow + 40 Coins',
     unlockOwnerAccessory: 'pink_bow',
   },
@@ -126,7 +150,7 @@ export const CHALLENGE_RANKS: ChallengeRankInfo[] = [
     practicesRequired: 2,
     scoreBoost: 10,
     rewardCoins: 45,
-    rewardCatXp: 40,
+    rewardCatXp: 22,
     unlockLabel: 'Cat-Paw Knit Cardigan + 45 Coins',
     unlockOwnerTop: 'pink_cardigan',
   },
@@ -136,7 +160,7 @@ export const CHALLENGE_RANKS: ChallengeRankInfo[] = [
     practicesRequired: 2,
     scoreBoost: 12,
     rewardCoins: 50,
-    rewardCatXp: 40,
+    rewardCatXp: 24,
     unlockLabel: 'Chic Black Flare Pants + 50 Coins',
     unlockOwnerBottom: 'black_flare',
   },
@@ -146,7 +170,7 @@ export const CHALLENGE_RANKS: ChallengeRankInfo[] = [
     practicesRequired: 2,
     scoreBoost: 12,
     rewardCoins: 55,
-    rewardCatXp: 45,
+    rewardCatXp: 26,
     unlockLabel: 'Plush Cat-Ear Headband + 55 Coins',
     unlockOwnerAccessory: 'cat_ears',
   },
@@ -156,7 +180,7 @@ export const CHALLENGE_RANKS: ChallengeRankInfo[] = [
     practicesRequired: 2,
     scoreBoost: 12,
     rewardCoins: 60,
-    rewardCatXp: 50,
+    rewardCatXp: 28,
     unlockLabel: 'Rose Plaid Pleated Skirt + 60 Coins',
     unlockOwnerBottom: 'plaid_skirt',
   },
@@ -166,7 +190,7 @@ export const CHALLENGE_RANKS: ChallengeRankInfo[] = [
     practicesRequired: 2,
     scoreBoost: 14,
     rewardCoins: 65,
-    rewardCatXp: 50,
+    rewardCatXp: 30,
     unlockLabel: 'Striped Cloud Sweater + 65 Coins',
     unlockOwnerTop: 'sailor_stripe',
   },
@@ -176,7 +200,7 @@ export const CHALLENGE_RANKS: ChallengeRankInfo[] = [
     practicesRequired: 2,
     scoreBoost: 14,
     rewardCoins: 70,
-    rewardCatXp: 55,
+    rewardCatXp: 34,
     unlockLabel: 'Sakura Tulle Skirt + 70 Coins',
     unlockOwnerBottom: 'sakura_skirt',
   },
@@ -186,7 +210,7 @@ export const CHALLENGE_RANKS: ChallengeRankInfo[] = [
     practicesRequired: 2,
     scoreBoost: 14,
     rewardCoins: 75,
-    rewardCatXp: 60,
+    rewardCatXp: 38,
     unlockLabel: 'StarClan Beret Hat + 75 Coins',
     unlockOwnerAccessory: 'star_beret',
   },
@@ -196,7 +220,7 @@ export const CHALLENGE_RANKS: ChallengeRankInfo[] = [
     practicesRequired: 2,
     scoreBoost: 15,
     rewardCoins: 85,
-    rewardCatXp: 65,
+    rewardCatXp: 42,
     unlockLabel: 'Starlight Flare Overalls + 85 Coins',
     unlockOwnerBottom: 'denim_overalls',
   },
@@ -206,7 +230,7 @@ export const CHALLENGE_RANKS: ChallengeRankInfo[] = [
     practicesRequired: 2,
     scoreBoost: 15,
     rewardCoins: 100,
-    rewardCatXp: 75,
+    rewardCatXp: 45,
     unlockLabel: 'StarClan Denim Jacket + 100 Coins',
     unlockOwnerTop: 'starclan_jacket',
   },

@@ -124,6 +124,15 @@ function getSceneLead(
 ): string {
   const who = isBaby ? 'squeaks' : 'purrs';
   if (isReadingMode) {
+    if (sceneId === 'swim') {
+      return `${catName} ${who}: "Splash! While we float in the sunny pool together, ${ownerName}, let’s read this short i-Ready page!"`;
+    }
+    if (sceneId === 'dive') {
+      return `${catName} ${who}: "Before our next big cannonball dive, ${ownerName}, let’s solve this quick i-Ready reading page together!"`;
+    }
+    if (sceneId === 'walk') {
+      return `${catName} ${who}: "${ownerName}! Look at the park sign along our cat walk path — let’s read this short story together!"`;
+    }
     if (sceneId === 'hospital') {
       return `${catName} ${who}: "${ownerName}! I found a short page in the vet waiting room — let’s read it together!"`;
     }
@@ -139,6 +148,15 @@ function getSceneLead(
     return `${catName} ${who}: "${ownerName}! I brought a short i-Ready reading page to our Clan Den — can you find the answer?"`;
   }
 
+  if (sceneId === 'swim') {
+    return `${catName} ${who}: "Splash! While we float in the sunny pool together, ${ownerName}, can you help me with this cool word?"`;
+  }
+  if (sceneId === 'dive') {
+    return `${catName} ${who}: "Before our next big cannonball dive, ${ownerName}, let’s solve this fun word together!"`;
+  }
+  if (sceneId === 'walk') {
+    return `${catName} ${who}: "${ownerName}! Look at the park sign along our cat walk path — can you help me figure out this tricky word?"`;
+  }
   if (sceneId === 'hospital') {
     return `${catName} ${who}: "${ownerName}! The vet doctor wrote this tricky word on my checkup chart — can you help me read it?"`;
   }
@@ -347,7 +365,7 @@ export function CatChatQuizModal({
         wordId: question.kind === 'word' ? question.id : undefined,
         skillId: question.kind === 'skill' ? question.id : undefined,
         wasFirstTry,
-        bondXp: wasFirstTry ? 25 : 10,
+        bondXp: wasFirstTry ? 10 : 4,
         bonusCoins: wasFirstTry ? 10 : 3,
         summaryTitle:
           question.kind === 'word'
@@ -385,7 +403,7 @@ export function CatChatQuizModal({
       const wasFirstTry = wrongSentences.length === 0;
       onAnswerCorrect({
         wasFirstTry,
-        bondXp: wasFirstTry ? 25 : 12,
+        bondXp: wasFirstTry ? 10 : 4,
         bonusCoins: wasFirstTry ? 10 : 4,
         summaryTitle: `Found evidence in "${question.readingItem.title}" with ${activeCat.name}`,
       });
@@ -658,7 +676,7 @@ export function CatChatQuizModal({
                     {question.explanation}
                   </div>
                   <div className="mt-1.5 text-xs font-bold text-[#b4690e]">
-                    +{totalWrongs === 0 ? 25 : 10} Growth XP · +{totalWrongs === 0 ? 10 : 3} Star
+                    +{totalWrongs === 0 ? 10 : 4} Growth XP · +{totalWrongs === 0 ? 10 : 3} Star
                     Coins
                     {totalWrongs === 0 ? ' (1st-Try Bonus · +2 i-Ready!)' : '!'}
                   </div>
@@ -671,7 +689,7 @@ export function CatChatQuizModal({
                   onClick={handleNextChat}
                   className="flex-1 whitespace-nowrap rounded-xl bg-[#1e7844] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#166035]"
                 >
-                  One More Question (+25 XP)
+                  One More Question (+10 XP)
                 </button>
                 <button
                   type="button"

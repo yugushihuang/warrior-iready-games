@@ -22,6 +22,7 @@ import { playBattleSfx } from '../utils/audioAndIcon';
 interface ReadingSetupModalProps {
   readingProfile: ReadingProfile;
   ownerName: string;
+  isLaunchScreen?: boolean;
   onSaveProfile: (updates: {
     ireadyScore: number;
     practiceMode: LearningPracticeMode;
@@ -30,11 +31,14 @@ interface ReadingSetupModalProps {
   onClose: () => void;
 }
 
+/** Official Curriculum Associates i-Ready Diagnostic Reading grade-level benchmarks */
 const SCORE_PRESETS = [
-  { score: 465, label: '465', sub: 'Grade 1–2' },
-  { score: 510, label: '510', sub: 'Early Gr. 3' },
-  { score: 545, label: '545', sub: 'Mid–Late Gr. 3' },
-  { score: 585, label: '585', sub: 'Grade 4–5' },
+  { score: 410, label: '410', sub: 'Grade K' },
+  { score: 465, label: '465', sub: 'Grade 1' },
+  { score: 515, label: '515', sub: 'Grade 2' },
+  { score: 550, label: '550', sub: 'Grade 3' },
+  { score: 585, label: '585', sub: 'Grade 4' },
+  { score: 615, label: '615', sub: 'Grade 5+' },
 ];
 
 const MODE_OPTIONS: {
@@ -77,6 +81,7 @@ const MODE_OPTIONS: {
 export function ReadingSetupModal({
   readingProfile,
   ownerName,
+  isLaunchScreen = false,
   onSaveProfile,
   onLaunchChallenge,
   onClose,
@@ -90,8 +95,9 @@ export function ReadingSetupModal({
 
   const handleSave = () => {
     playBattleSfx('correct');
+    const clamped = Math.max(360, Math.min(680, Math.round(draftScore || 515)));
     onSaveProfile({
-      ireadyScore: draftScore,
+      ireadyScore: clamped,
       practiceMode: draftMode,
     });
     onClose();
@@ -99,7 +105,7 @@ export function ReadingSetupModal({
 
   return (
     <div
-      onClick={onClose}
+      onClick={isLaunchScreen && !readingProfile.scoreConfigured ? undefined : onClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1524]/70 p-3 backdrop-blur-xs sm:p-5"
       role="dialog"
       aria-modal="true"
@@ -113,37 +119,57 @@ export function ReadingSetupModal({
         <div className="flex items-center justify-between gap-3 border-b border-[#ece3d6] bg-white px-5 py-4 sm:px-6">
           <div>
             <div className="text-xs font-bold text-[#1e7844]">
-              i-Ready Reading Level &amp; Practice Mode
+              {isLaunchScreen
+                ? 'Welcome to Warrior iReady Games · Today’s Practice Setup'
+                : 'i-Ready Reading Level & Practice Mode'}
             </div>
             <h2
               id="reading-setup-title"
               className="font-display text-lg font-bold text-[#292130] sm:text-xl"
             >
-              Personalize {ownerName}’s i-Ready Practice
+              {isLaunchScreen
+                ? `Hi ${ownerName}! Pick Your i-Ready Score & Practice Mode`
+                : `Personalize ${ownerName}’s i-Ready Practice`}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close settings"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f4ede3] text-[#5d5368] hover:bg-[#e6dccf]"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {(!isLaunchScreen || readingProfile.scoreConfigured) && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close settings"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f4ede3] text-[#5d5368] hover:bg-[#e6dccf]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* Body */}
         <div className="space-y-6 overflow-y-auto p-5 sm:p-6">
-          {/* 1. i-Ready Scale Score Picker */}
+          {/* 1. Official i-Ready Diagnostic Reading Scale Score Picker */}
           <div className="rounded-2xl border border-[#e6dccf] bg-white p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-bold text-[#292130]">
                 <Target className="h-4 w-4 text-[#1e7844]" />
                 <span>1. What is your i-Ready Reading score?</span>
               </div>
-              <div className="text-right">
-                <span className="font-num text-2xl font-bold text-[#1e7844]">{draftScore}</span>
-                <span className="ml-2 text-xs font-semibold text-[#5d5368]">
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={360}
+                  max={680}
+                  value={draftScore}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    if (!Number.isNaN(val)) setDraftScore(val);
+                  }}
+                  onBlur={() =>
+                    setDraftScore((s) => Math.max(360, Math.min(680, Math.round(s || 515))))
+                  }
+                  aria-label="Exact i-Ready Reading Score"
+                  className="font-num w-20 rounded-xl border border-[#1e7844]/40 bg-[#eefaf2] px-2.5 py-1 text-center text-lg font-bold text-[#14532d] focus:border-[#1e7844] focus:outline-none"
+                />
+                <span className="text-xs font-bold text-[#1e7844]">
                   {getScoreBandLabel(draftScore)}
                 </span>
               </div>
@@ -152,23 +178,25 @@ export function ReadingSetupModal({
             <div className="mt-3">
               <input
                 type="range"
-                min={420}
-                max={640}
-                step={5}
-                value={draftScore}
+                min={360}
+                max={660}
+                step={1}
+                value={Math.max(360, Math.min(660, draftScore))}
                 onChange={(e) => setDraftScore(Number(e.target.value))}
-                aria-label="i-Ready Reading Score"
+                aria-label="i-Ready Reading Score Slider"
                 className="h-2.5 w-full cursor-pointer accent-[#1e7844]"
               />
               <div className="mt-1 flex justify-between text-[11px] font-semibold text-[#7f748c]">
-                <span>420 (Gr. 1–2)</span>
-                <span>500 (Early Gr. 3)</span>
-                <span>560 (Gr. 4)</span>
-                <span>640 (Gr. 5+)</span>
+                <span>362 (Gr. K)</span>
+                <span>434 (Gr. 1)</span>
+                <span>489 (Gr. 2)</span>
+                <span>545 (Gr. 3)</span>
+                <span>579 (Gr. 4)</span>
+                <span>609+ (Gr. 5+)</span>
               </div>
             </div>
 
-            <div className="mt-3.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="mt-3.5 grid grid-cols-3 gap-2 sm:grid-cols-6">
               {SCORE_PRESETS.map((preset) => {
                 const active = Math.abs(draftScore - preset.score) <= 12;
                 return (
@@ -179,7 +207,7 @@ export function ReadingSetupModal({
                       playBattleSfx('correct');
                       setDraftScore(preset.score);
                     }}
-                    className={`rounded-xl border px-3 py-2 text-left transition-colors ${
+                    className={`rounded-xl border px-2.5 py-2 text-center transition-colors ${
                       active
                         ? 'border-[#1e7844] bg-[#eefaf2] text-[#14532d]'
                         : 'border-[#e6dccf] bg-[#faf6f0] text-[#5d5368] hover:border-[#1e7844]/50'
@@ -191,6 +219,10 @@ export function ReadingSetupModal({
                 );
               })}
             </div>
+            <p className="mt-2.5 text-[11px] text-[#7f748c]">
+              Based on official Curriculum Associates i-Ready Diagnostic Reading placement cutoffs
+              (e.g., 489–512 Early Gr. 2 · 513–536 Mid Gr. 2 · 545–560 Mid Gr. 3 · 579–602 Mid Gr. 4).
+            </p>
           </div>
 
           {/* 2. Practice Mode Selector */}
@@ -304,7 +336,7 @@ export function ReadingSetupModal({
             className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#1e7844] px-6 py-2.5 text-sm font-bold text-white hover:bg-[#165d34]"
           >
             <Check className="h-4 w-4" />
-            Save Score &amp; Mode
+            {isLaunchScreen ? 'Start Playing!' : 'Save Score & Mode'}
           </button>
         </div>
       </div>

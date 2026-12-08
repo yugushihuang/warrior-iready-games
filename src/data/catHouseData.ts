@@ -12,17 +12,28 @@ import denPlantMoonpoolImg from '../assets/images/den_plant_moonpool_17965370138
 import denTowerMoonImg from '../assets/images/den_tower_moon_1796537011067.jpg';
 import denTowerOakImg from '../assets/images/den_tower_oak_1796535601486.jpg';
 import denToyMusicboxImg from '../assets/images/den_toy_musicbox_1796537016096.jpg';
+import kittenPencilBabyImg from '../assets/images/kitten_pencil_baby_1796708543095.jpg';
 import ownerJessicaImg from '../assets/images/owner_jessica_1796537477126.jpg';
-import pixarKittenBabyImg from '../assets/images/pixar_kitten_baby_1796537475738.jpg';
+import sceneDiveJessicaImg from '../assets/images/scene_dive_jessica_1796708549688.jpg';
 import sceneGroomingSpaImg from '../assets/images/scene_grooming_spa_1796537483245.jpg';
 import sceneParkPicnicImg from '../assets/images/scene_park_picnic_1796537480121.jpg';
 import scenePetHospitalImg from '../assets/images/scene_pet_hospital_1796537479818.jpg';
 import scenePetShopImg from '../assets/images/scene_pet_shop_1796537479887.jpg';
+import sceneSwimJessicaImg from '../assets/images/scene_swim_jessica_1796708547264.jpg';
+import sceneWalkCatJessicaImg from '../assets/images/scene_walk_cat_jessica_1796708552807.jpg';
 
 export const OWNER_JESSICA_IMG = ownerJessicaImg;
-export const BABY_KITTEN_IMG = pixarKittenBabyImg;
+export const BABY_KITTEN_IMG = kittenPencilBabyImg;
 
-export type DenSceneId = 'den' | 'hospital' | 'shop' | 'park' | 'spa';
+export type DenSceneId =
+  | 'den'
+  | 'swim'
+  | 'dive'
+  | 'walk'
+  | 'hospital'
+  | 'shop'
+  | 'park'
+  | 'spa';
 
 export interface OutingSceneAction {
   id: string;
@@ -42,6 +53,13 @@ export interface OutingSceneAction {
   catReply: string;
 }
 
+export const DEN_CARE_COSTS = {
+  play: 5,
+  groom: 4,
+  nap: 3,
+  healEvent: 6,
+} as const;
+
 export interface DenOutingScene {
   id: Exclude<DenSceneId, 'den'>;
   name: string;
@@ -49,12 +67,157 @@ export interface DenOutingScene {
   emoji: string;
   subtitle: string;
   image: string;
+  jessicaInScene?: boolean;
   jessicaGreeting: string;
   catSpot: { x: number; y: number };
   actions: OutingSceneAction[];
 }
 
 export const DEN_OUTING_SCENES: DenOutingScene[] = [
+  {
+    id: 'swim',
+    name: 'Swimming with Jessica',
+    shortName: 'Pool Swim',
+    emoji: '🏊',
+    subtitle: 'Splash and float in the sunny backyard pool right beside Jessica!',
+    image: sceneSwimJessicaImg,
+    jessicaInScene: true,
+    jessicaGreeting: 'Come on in! The pool water is so warm and sparkly — hop in your float ring!',
+    catSpot: { x: 0.76, y: 0.70 },
+    actions: [
+      {
+        id: 'swim_splash',
+        emoji: '🌊',
+        label: 'Float Ring Splash',
+        cost: 6,
+        joyGain: 24,
+        cleanGain: 22,
+        bondXp: 6,
+        effect: 'bubbles',
+        jessicaLine: 'Splash, splash! Look at all those sparkling rainbow drops!',
+        catReply: 'Purrrr! Floating next to Jessica in the warm sunshine is the best!',
+      },
+      {
+        id: 'swim_race',
+        emoji: '🏊',
+        label: 'Pool Swim Race',
+        cost: 7,
+        joyGain: 28,
+        energyGain: -4,
+        cleanGain: 20,
+        bondXp: 7,
+        effect: 'play',
+        jessicaLine: 'Ready, set, paddle! Let’s swim across the pool together!',
+        catReply: 'Paddle, paddle! Look how fast my fluffy paws can swim!',
+      },
+      {
+        id: 'swim_toy',
+        emoji: '🫧',
+        label: 'Bubble Water Toss',
+        cost: 5,
+        joyGain: 22,
+        bondXp: 5,
+        effect: 'dance',
+        jessicaLine: 'Catch the water bubbles! You’re the bravest swimming kitty ever!',
+        catReply: 'Meow! Pop, pop — let’s splash some more, Jessica!',
+      },
+    ],
+  },
+  {
+    id: 'dive',
+    name: 'Diving with Jessica',
+    shortName: 'Diving Board',
+    emoji: '💦',
+    subtitle: 'Bounce off the sunny diving board and make giant splashes with Jessica!',
+    image: sceneDiveJessicaImg,
+    jessicaInScene: true,
+    jessicaGreeting: 'One, two, three — let’s jump off the diving board together! Big splash!',
+    catSpot: { x: 0.63, y: 0.80 },
+    actions: [
+      {
+        id: 'dive_cannonball',
+        emoji: '💦',
+        label: 'Cannonball Splash',
+        cost: 7,
+        joyGain: 28,
+        cleanGain: 25,
+        bondXp: 7,
+        effect: 'bubbles',
+        jessicaLine: 'WOOHOO! What a giant sparkly cannonball splash!',
+        catReply: 'SPLASH! Did you see how high those water drops flew, Jessica?!',
+      },
+      {
+        id: 'dive_flip',
+        emoji: '🤸',
+        label: 'Team Dive Flip',
+        cost: 8,
+        joyGain: 32,
+        bondXp: 8,
+        effect: 'dance',
+        jessicaLine: '10 out of 10! That was the coolest Warrior Cat dive ever!',
+        catReply: 'Boing! Flipping through the summer air with Jessica is SO fun!',
+      },
+      {
+        id: 'dive_highfive',
+        emoji: '🌊',
+        label: 'Splash High-Five',
+        cost: 5,
+        joyGain: 20,
+        energyGain: 12,
+        bondXp: 5,
+        effect: 'play',
+        jessicaLine: 'High-five, best friend! Let’s climb back up and dive again!',
+        catReply: 'Paw-five! Let’s do one more big jump into the blue water!',
+      },
+    ],
+  },
+  {
+    id: 'walk',
+    name: 'Cat Walk with Jessica',
+    shortName: 'Cat Walk',
+    emoji: '🦮',
+    subtitle: 'Stroll on a cozy leash down the cherry-blossom path right beside Jessica!',
+    image: sceneWalkCatJessicaImg,
+    jessicaInScene: true,
+    jessicaGreeting: 'What a sunny afternoon for our cat walk! Look at all the pink blossoms!',
+    catSpot: { x: 0.65, y: 0.85 },
+    actions: [
+      {
+        id: 'walk_stroll',
+        emoji: '🦮',
+        label: 'Sakura Path Stroll',
+        cost: 5,
+        joyGain: 22,
+        bondXp: 5,
+        effect: 'play',
+        jessicaLine: 'Step by step! You walk so nicely on your little harness!',
+        catReply: 'Trot, trot! Walking right beside Jessica makes me feel so proud!',
+      },
+      {
+        id: 'walk_daisies',
+        emoji: '🌼',
+        label: 'Sniff Meadow Daisies',
+        cost: 6,
+        joyGain: 24,
+        hungerGain: 10,
+        bondXp: 6,
+        effect: 'eat',
+        jessicaLine: 'Ooh, sniff the sunny daisies and have a little trail snack!',
+        catReply: 'Sniff, sniff... sweet spring flowers and yummy trail treats!',
+      },
+      {
+        id: 'walk_jog',
+        emoji: '🐾',
+        label: 'Happy Park Jog',
+        cost: 7,
+        joyGain: 28,
+        bondXp: 7,
+        effect: 'dance',
+        jessicaLine: 'Let’s jog together under the falling sakura petals — wheee!',
+        catReply: 'Zoom! Best afternoon walk ever with Jessica!',
+      },
+    ],
+  },
   {
     id: 'hospital',
     name: 'Whisker Pet Hospital',
@@ -69,10 +232,9 @@ export const DEN_OUTING_SCENES: DenOutingScene[] = [
         id: 'vet_stethoscope',
         emoji: '🩺',
         label: 'Heartbeat Checkup',
-        cost: 0,
+        cost: 6,
         joyGain: 14,
-        bondXp: 14,
-        bonusCoins: 4,
+        bondXp: 5,
         effect: 'heal',
         jessicaLine: 'Thump-thump! The doctor says your heart is super strong!',
         catReply: 'Purrrr! That stethoscope tickles my fur!',
@@ -81,11 +243,10 @@ export const DEN_OUTING_SCENES: DenOutingScene[] = [
         id: 'vet_medicine',
         emoji: '🌿',
         label: 'Healing Herb Drops',
-        cost: 0,
+        cost: 8,
         joyGain: 20,
         energyGain: 15,
-        bondXp: 22,
-        bonusCoins: 6,
+        bondXp: 8,
         healsIllness: true,
         effect: 'heal',
         jessicaLine: 'Here’s sweet catmint & honey medicine — all better in seconds!',
@@ -94,13 +255,12 @@ export const DEN_OUTING_SCENES: DenOutingScene[] = [
       {
         id: 'vet_sticker',
         emoji: '🏅',
-        label: 'Brave Cat Sticker',
-        cost: 0,
+        label: 'Brave Cat Treat',
+        cost: 6,
         joyGain: 18,
-        bondXp: 12,
-        bonusCoins: 5,
+        bondXp: 5,
         effect: 'dance',
-        jessicaLine: 'You were the bravest cat at the hospital! Here’s a gold paw sticker!',
+        jessicaLine: 'You were the bravest cat at the hospital! Here’s a gold paw treat!',
         catReply: 'Yay! Thank you, Jessica! Let’s celebrate!',
       },
     ],
@@ -118,11 +278,11 @@ export const DEN_OUTING_SCENES: DenOutingScene[] = [
       {
         id: 'shop_salmon',
         emoji: '🥫',
-        label: 'Taste Salmon Feast',
-        cost: 0,
+        label: 'Salmon Feast Tin',
+        cost: 7,
         hungerGain: 34,
         joyGain: 16,
-        bondXp: 14,
+        bondXp: 5,
         effect: 'eat',
         jessicaLine: 'Jessica picked out a fresh golden salmon tin just for you!',
         catReply: 'Nom nom! Best cat food store in the whole town!',
@@ -130,11 +290,11 @@ export const DEN_OUTING_SCENES: DenOutingScene[] = [
       {
         id: 'shop_milk',
         emoji: '🥛',
-        label: 'Buy Berry Milk (8c)',
-        cost: 8,
+        label: 'Berry Cream Milk',
+        cost: 10,
         hungerGain: 45,
         joyGain: 28,
-        bondXp: 26,
+        bondXp: 10,
         effect: 'eat',
         jessicaLine: 'A special bottle of sweet Berry Cream Milk for my best friend!',
         catReply: 'Purrrr! Pink milk whiskers — thank you, Jessica!',
@@ -142,11 +302,10 @@ export const DEN_OUTING_SCENES: DenOutingScene[] = [
       {
         id: 'shop_toys',
         emoji: '🪶',
-        label: 'Try Toy Basket',
-        cost: 0,
+        label: 'Feather Toy Basket',
+        cost: 8,
         joyGain: 24,
-        bondXp: 14,
-        bonusCoins: 3,
+        bondXp: 5,
         effect: 'play',
         jessicaLine: 'Catch the feather wand! Look at all the colorful yarn balls!',
         catReply: 'Wheee! Can we take this yarn basket home, Jessica?',
@@ -166,11 +325,10 @@ export const DEN_OUTING_SCENES: DenOutingScene[] = [
       {
         id: 'park_butterflies',
         emoji: '🦋',
-        label: 'Chase Butterflies',
-        cost: 0,
+        label: 'Butterfly Chase',
+        cost: 6,
         joyGain: 26,
-        bondXp: 16,
-        bonusCoins: 4,
+        bondXp: 6,
         effect: 'play',
         jessicaLine: 'Look! Golden butterflies are dancing over the daisy meadow!',
         catReply: 'Boing! I almost caught one with my fluffy paws!',
@@ -179,10 +337,10 @@ export const DEN_OUTING_SCENES: DenOutingScene[] = [
         id: 'park_picnic',
         emoji: '🧺',
         label: 'Picnic Basket Snack',
-        cost: 0,
+        cost: 8,
         hungerGain: 30,
         joyGain: 18,
-        bondXp: 15,
+        bondXp: 6,
         effect: 'eat',
         jessicaLine: 'Jessica packed warm honey biscuits and fresh fish treats in the basket!',
         catReply: 'Yummy! Picnics with Jessica are my favorite thing ever!',
@@ -190,11 +348,11 @@ export const DEN_OUTING_SCENES: DenOutingScene[] = [
       {
         id: 'park_nap',
         emoji: '🌼',
-        label: 'Sunbeam Grass Nap',
-        cost: 0,
+        label: 'Sunbeam Blanket Nap',
+        cost: 5,
         energyGain: 38,
         joyGain: 14,
-        bondXp: 14,
+        bondXp: 5,
         effect: 'nap',
         jessicaLine: 'Pink sakura petals are floating down like soft snow... sweet dreams!',
         catReply: 'Zzz... warm sunshine and cherry blossoms...',
@@ -215,11 +373,10 @@ export const DEN_OUTING_SCENES: DenOutingScene[] = [
         id: 'spa_bubbles',
         emoji: '🫧',
         label: 'Warm Bubble Bath',
-        cost: 0,
+        cost: 8,
         cleanGain: 45,
         joyGain: 18,
-        bondXp: 18,
-        bonusCoins: 4,
+        bondXp: 7,
         healsMuddy: true,
         effect: 'bubbles',
         jessicaLine: 'Pop the rainbow soap bubbles with the little yellow ducky!',
@@ -229,10 +386,10 @@ export const DEN_OUTING_SCENES: DenOutingScene[] = [
         id: 'spa_brush',
         emoji: '🪮',
         label: 'Fluffy Towel & Brush',
-        cost: 0,
+        cost: 6,
         cleanGain: 30,
         joyGain: 22,
-        bondXp: 15,
+        bondXp: 6,
         effect: 'brush',
         jessicaLine: 'Now a warm pink towel wrap and gentle golden brushing!',
         catReply: 'Purrrrr... I’m as soft and round as a marshmallow cloud!',
@@ -241,11 +398,10 @@ export const DEN_OUTING_SCENES: DenOutingScene[] = [
         id: 'spa_mist',
         emoji: '💐',
         label: 'Lavender Mist & Bow',
-        cost: 0,
+        cost: 7,
         cleanGain: 25,
         joyGain: 20,
-        bondXp: 14,
-        bonusCoins: 3,
+        bondXp: 5,
         effect: 'dance',
         jessicaLine: 'Ta-da! You smell like fresh lavender and look like a superstar!',
         catReply: 'Sparkle! Ready for a photo with Jessica!',
@@ -499,45 +655,45 @@ export const GROWTH_STAGES: GrowthStageInfo[] = [
     id: 'kit',
     title: 'Tiny Baby Kit',
     minXp: 0,
-    nextXp: 60,
+    nextXp: 350,
     catScale: 0.72,
-    rewardCoins: 10,
+    rewardCoins: 15,
     storyTitle: 'Jessica Meets Her Tiny Baby Kit!',
     storyText:
-      'Jessica gently tucked a tiny, round-eyed baby kitten into a warm mossy nest! Feed, play, and visit the Pet Shop, Blossom Park, and Pet Hospital with Jessica to help your little kitten grow up strong.',
+      'Jessica gently tucked a tiny, round-eyed baby kitten into a warm mossy nest! Feed, play, read i-Ready stories, and visit the Pet Shop, Blossom Park, and Pet Hospital with Jessica to slowly raise your little kitten strong.',
     milestoneNote: 'Adorable baby kitten — tiny paws and huge sparkling eyes!',
   },
   {
     id: 'apprentice',
     title: 'Playful Apprentice',
-    minXp: 60,
-    nextXp: 160,
+    minXp: 350,
+    nextXp: 900,
     catScale: 0.80,
-    rewardCoins: 15,
+    rewardCoins: 25,
     storyTitle: 'Growing Up: Playful Apprentice!',
     storyText:
-      'Jessica claps with joy — your tiny baby kitten has sprouted into a sleek, bouncy Apprentice cat! Taller ears and faster paws mean even bigger leaps at the park and den!',
+      'After lots of loving care and reading practice, Jessica claps with joy — your tiny baby kitten has sprouted into a sleek, bouncy Apprentice cat! Taller ears and faster paws mean even bigger leaps at the park and den!',
     milestoneNote: 'Outgrew baby fluff — now a lively young cat!',
   },
   {
     id: 'young_warrior',
     title: 'Young Warrior',
-    minXp: 160,
-    nextXp: 300,
+    minXp: 900,
+    nextXp: 1800,
     catScale: 0.90,
-    rewardCoins: 20,
+    rewardCoins: 35,
     storyTitle: 'Rising Young Warrior!',
     storyText:
-      'Jessica beams with pride as her fluffy friend becomes a brave Young Warrior! Together you two love shopping for gourmet salmon, playing bubbles at the spa, and welcoming Clanmates home.',
+      'Jessica beams with pride as her fluffy friend becomes a brave Young Warrior! Together you two love shopping for gourmet salmon, playing bubbles at the spa, and mastering i-Ready reading challenges.',
     milestoneNote: 'Glossy fur, confident stride, and a shining heart!',
   },
   {
     id: 'adult',
     title: 'Adult Warrior',
-    minXp: 300,
+    minXp: 1800,
     nextXp: null,
     catScale: 1.0,
-    rewardCoins: 35,
+    rewardCoins: 60,
     storyTitle: 'Jessica’s Full-Grown Adult Cat!',
     storyText:
       'Jessica gives her majestic, full-grown Adult Warrior Cat the biggest hug! From a tiny baby kitten to a strong, healthy adult cat, they will stay happy and safe beside Jessica forever.',
@@ -591,11 +747,11 @@ export const DEN_LIFE_EVENTS: DenLifeEvent[] = [
     shortBanner: 'Achoo! Caught a tiny cold — give Catmint Tea!',
     story:
       'A chilly forest breeze drifted through the hollow, and your cat caught a mild case of the sniffles! A warm cup of Medicine Cat Catmint Tea will clear it right up.',
-    remedyLabel: 'Give Catmint Tea',
+    remedyLabel: 'Buy Catmint Tea',
     remedyHerb: 'Warm Catmint Herb Tea',
     healedLine: 'Ahhh, warm catmint! My nose feels all better already!',
-    bondXp: 22,
-    bonusCoins: 6,
+    bondXp: 9,
+    bonusCoins: 0,
   },
   {
     kind: 'thorn',
@@ -605,11 +761,11 @@ export const DEN_LIFE_EVENTS: DenLifeEvent[] = [
     shortBanner: 'Ouch! Tiny thorn in paw — apply Marigold Balm!',
     story:
       'While pouncing through the woodland ferns, a tiny bramble thorn poked a soft paw pad. Gently remove it and dab soothing golden Marigold Poultice!',
-    remedyLabel: 'Apply Marigold Balm',
+    remedyLabel: 'Buy Marigold Balm',
     remedyHerb: 'Golden Marigold Poultice',
     healedLine: 'Purrrr! My paw feels completely healed — thank you!',
-    bondXp: 22,
-    bonusCoins: 6,
+    bondXp: 9,
+    bonusCoins: 0,
   },
   {
     kind: 'tummy',
@@ -619,11 +775,11 @@ export const DEN_LIFE_EVENTS: DenLifeEvent[] = [
     shortBanner: 'Tummy ache — sip Honey & Chamomile!',
     story:
       'Too many sweet forest berries gave your little cat a grumbly tummy! A gentle sip of Honey & Chamomile tea from Spottedleaf’s herb shelf will soothe it fast.',
-    remedyLabel: 'Serve Honey Chamomile',
+    remedyLabel: 'Buy Honey Chamomile',
     remedyHerb: 'Honey & Chamomile Elixir',
     healedLine: 'Mmm, sweet honey! My tummy is cozy and happy again!',
-    bondXp: 22,
-    bonusCoins: 6,
+    bondXp: 9,
+    bonusCoins: 0,
   },
   {
     kind: 'muddy',
@@ -636,22 +792,22 @@ export const DEN_LIFE_EVENTS: DenLifeEvent[] = [
     remedyLabel: 'Give Warm Bubble Bath',
     remedyHerb: 'Lavender Soap & Soft Brush',
     healedLine: 'Sparkly clean! My fur smells like fresh lavender!',
-    bondXp: 18,
-    bonusCoins: 5,
+    bondXp: 8,
+    bonusCoins: 0,
   },
   {
     kind: 'gift',
     isIllness: false,
     emoji: '🎁',
     title: 'StarClan Moss Parcel!',
-    shortBanner: 'A Clanmate left a surprise Moss Gift in your Den!',
+    shortBanner: 'A Clanmate left a cozy Moss Parcel in your Den!',
     story:
-      'A friendly ThunderClan patrol left a ribbon-tied moss parcel right by the den entrance! Inside are shiny Star Coins and sweet woodland treats.',
-    remedyLabel: 'Open Surprise Parcel',
-    remedyHerb: 'Clanmate Gift',
-    healedLine: 'Whoa! Look at all these shiny Star Coins from our Clan!',
-    bondXp: 16,
-    bonusCoins: 10,
+      'A friendly ThunderClan patrol left a ribbon-tied moss parcel right by the den entrance! Inside is fresh soft moss and sweet catnip leaves.',
+    remedyLabel: 'Open Cozy Parcel',
+    remedyHerb: 'Clanmate Moss Gift',
+    healedLine: 'Whoa! Soft new moss bedding and fresh catnip from our Clan!',
+    bondXp: 6,
+    bonusCoins: 0,
   },
   {
     kind: 'butterfly',
@@ -660,12 +816,12 @@ export const DEN_LIFE_EVENTS: DenLifeEvent[] = [
     title: 'Shimmering Luna Moth Visit!',
     shortBanner: 'A rare glowing Luna Moth flew into the Den!',
     story:
-      'A glowing pale-green Luna Moth fluttered through the sunlit window and danced right above your cat’s nose! Making a wish together brings StarClan luck.',
-    remedyLabel: 'Play & Make a Wish',
+      'A glowing pale-green Luna Moth fluttered through the sunlit window and danced right above your cat’s nose! Making a wish together brings StarClan warmth.',
+    remedyLabel: 'Make a StarClan Wish',
     remedyHerb: 'StarClan Wish',
     healedLine: 'Wheee! That glowing butterfly tickled my whiskers!',
-    bondXp: 18,
-    bonusCoins: 8,
+    bondXp: 7,
+    bonusCoins: 0,
   },
 ];
 
@@ -703,10 +859,10 @@ export const PET_FOODS: PetFoodItem[] = [
     id: 'mouse_nibbles',
     name: 'Forest Nibbles',
     emoji: '🍖',
-    cost: 0,
+    cost: 4,
     hungerGain: 22,
     joyGain: 8,
-    bondXp: 10,
+    bondXp: 3,
     bowlColor: '#d97706',
   },
   {
@@ -716,7 +872,7 @@ export const PET_FOODS: PetFoodItem[] = [
     cost: 8,
     hungerGain: 42,
     joyGain: 18,
-    bondXp: 18,
+    bondXp: 6,
     bowlColor: '#38bdf8',
   },
   {
@@ -726,7 +882,7 @@ export const PET_FOODS: PetFoodItem[] = [
     cost: 12,
     hungerGain: 34,
     joyGain: 28,
-    bondXp: 24,
+    bondXp: 9,
     bowlColor: '#f472b6',
   },
   {
@@ -736,7 +892,7 @@ export const PET_FOODS: PetFoodItem[] = [
     cost: 20,
     hungerGain: 100,
     joyGain: 40,
-    bondXp: 38,
+    bondXp: 14,
     bowlColor: '#fbbf24',
   },
 ];
