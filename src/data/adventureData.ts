@@ -36,7 +36,10 @@ export type MiniGameType =
   | 'treasure'
   | 'bake'
   | 'constellation'
-  | 'flower';
+  | 'flower'
+  | 'swim'
+  | 'dive'
+  | 'slingshot';
 export type LangMode = 'en' | 'bi';
 export type GameDifficulty = 'easy' | 'normal' | 'hard';
 
@@ -1315,6 +1318,45 @@ export const ADVENTURE_LEVELS: AdventureLevel[] = [
     rewardKitId: 'starlightkit',
     wordIds: ['w_triumph', 'w_kindness', 'w_starlight'],
   },
+  {
+    id: 13,
+    realmId: 'blossom_stream',
+    title: 'PDST 50m Swim Sprint',
+    zhTitle: 'PDST 50米游泳冲刺赛',
+    gameType: 'swim',
+    goalText: 'Alternate Strokes & Hit the 25m Flip Turn to Win!',
+    zhGoalText: '交替划水并抓住 25 米转身加速冲刺夺冠',
+    targetCount: 50,
+    speedScale: 1.0,
+    rewardCoins: 50,
+    wordIds: ['w_swift', 'w_breeze', 'w_harmony'],
+  },
+  {
+    id: 14,
+    realmId: 'moonpool_meadow',
+    title: 'Alpha Springboard Diving',
+    zhTitle: 'Alpha 跳水队 1米板锦标赛',
+    gameType: 'dive',
+    goalText: 'Nail 201C, 103C & 104C Dives for a Splashless Rip!',
+    zhGoalText: '完成 201C、103C 和 104C 专业跳水动作夺高分',
+    targetCount: 3,
+    speedScale: 1.0,
+    rewardCoins: 50,
+    wordIds: ['w_courage', 'w_serene', 'w_radiant'],
+  },
+  {
+    id: 15,
+    realmId: 'silverpelt_peak',
+    title: 'StarClan Yarn Slingshot',
+    zhTitle: '星族弹弓大闯关',
+    gameType: 'slingshot',
+    goalText: 'Pull, Aim & Smash All Golden Star Jars in 3 Forts!',
+    zhGoalText: '拉弓瞄准击碎 3 座堡垒里的全部星光罐',
+    targetCount: 3,
+    speedScale: 1.0,
+    rewardCoins: 50,
+    wordIds: ['w_clever', 'w_triumph', 'w_starlight'],
+  },
 ];
 
 function stripHtmlTags(text: string): string {
@@ -1690,6 +1732,12 @@ export function getGameTypeLabel(type: MiniGameType, _lang: LangMode = 'en'): st
       return 'Brick Breaker';
     case 'flower':
       return 'Mouse Bonk';
+    case 'swim':
+      return 'PDST Swim';
+    case 'dive':
+      return 'Alpha Diving';
+    case 'slingshot':
+      return 'Yarn Slingshot';
     default:
       return 'Warrior Game';
   }

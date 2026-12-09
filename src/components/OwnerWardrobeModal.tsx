@@ -17,7 +17,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { ChangeEvent, useState } from 'react';
+import { ChangeEvent, useEffect, useState } from 'react';
 import { AdventureProgress } from '../data/adventureData';
 import {
   DEFAULT_READING_PROFILE,
@@ -42,7 +42,7 @@ import {
 } from '../data/ownerAvatarData';
 import { WarriorCat } from '../types';
 import { playBattleSfx } from '../utils/audioAndIcon';
-import { OWNER_BASE_ART } from '../utils/ownerAvatarCompositor';
+import { OWNER_BASE_ART, preloadOwnerBaseArt } from '../utils/ownerAvatarCompositor';
 import { DressedCatPortrait } from './DressedCatPortrait';
 import { InteractiveHairSalonModal } from './InteractiveHairSalonModal';
 import { OwnerAvatar } from './OwnerAvatar';
@@ -135,6 +135,10 @@ export function OwnerWardrobeModal({
     >
   >({});
   const [realSalonOpen, setRealSalonOpen] = useState(false);
+
+  useEffect(() => {
+    preloadOwnerBaseArt();
+  }, []);
 
   const hasTryOn = Object.keys(tryOnOverride).length > 0;
 
@@ -328,7 +332,7 @@ export function OwnerWardrobeModal({
                   </button>
                 </div>
               )}
-              <div className="relative flex w-full items-end justify-center">
+              <div className="relative flex w-full items-end justify-center gap-1">
                 <div
                   aria-hidden="true"
                   className="absolute bottom-2 h-8 w-56 rounded-full bg-[#c9a882]/35 blur-xs"
@@ -336,13 +340,14 @@ export function OwnerWardrobeModal({
                 <OwnerAvatar
                   profile={previewProfile}
                   variant="full"
-                  className="relative z-10 h-64 w-48 sm:h-72 sm:w-52"
+                  preferDollCompositor
+                  className="relative z-10 h-68 w-50 sm:h-76 sm:w-56"
                 />
-                <div className="relative z-10 -ml-10 mb-2">
+                <div className="relative z-10 -ml-3 mb-2 shrink-0">
                   <DressedCatPortrait
                     cat={activeCat}
                     equipped={equippedCatAccessories}
-                    className="h-24 w-24"
+                    className="h-22 w-22"
                   />
                 </div>
               </div>
@@ -672,7 +677,7 @@ export function OwnerWardrobeModal({
                               <img
                                 src={getHairPreviewArt(style.id)}
                                 alt={style.name}
-                                className="h-full w-full object-cover object-[50%_12%] scale-[1.45]"
+                                className="h-full w-full object-cover object-[50%_10%] scale-[1.22]"
                               />
                             </div>
                             <div className="min-w-0 flex-1">
@@ -1082,7 +1087,7 @@ export function OwnerWardrobeModal({
                                   <img
                                     src={getHairPreviewArt(style.id)}
                                     alt={style.name}
-                                    className="h-full w-full object-cover object-[50%_12%] scale-[1.45]"
+                                    className="h-full w-full object-cover object-[50%_10%] scale-[1.22]"
                                   />
                                 </div>
                                 <div className="min-w-0 flex-1">
@@ -1155,36 +1160,69 @@ export function OwnerWardrobeModal({
 
                     <div>
                       <div className="text-xs font-bold text-[#6d4c9c]">Hair Colors</div>
-                      <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                      <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                         {OWNER_HAIR_COLORS.map((hc) => {
                           const owned = profile.ownedHairColors.includes(hc.id);
                           const active = profile.hairColor === hc.id;
                           const canAfford = starCoins >= hc.cost;
                           return (
-                            <button
+                            <div
                               key={hc.id}
-                              type="button"
-                              disabled={!owned && !canAfford}
-                              onClick={() =>
-                                handleItemAction('hairColor', hc.id, owned ? 0 : hc.cost, owned)
-                              }
-                              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition-colors disabled:opacity-55 ${
+                              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
                                 active
                                   ? 'border-[#d94b75] bg-[#fff5f7] text-[#292130]'
-                                  : 'border-[#e6dccf] bg-white text-[#292130] hover:border-[#d94b75]/50'
+                                  : 'border-[#e6dccf] bg-white text-[#292130]'
                               }`}
                             >
-                              <span className="flex items-center gap-2 truncate">
+                              <span className="flex min-w-0 items-center gap-2">
                                 <span
                                   className="h-5 w-5 shrink-0 rounded-full border border-black/15"
                                   style={{ backgroundColor: hc.base }}
                                 />
                                 <span className="truncate">{hc.name}</span>
                               </span>
-                              <span className="shrink-0 text-[11px] font-bold text-[#d94b75]">
-                                {active ? '✓' : owned ? 'Owned' : `${hc.cost}c`}
-                              </span>
-                            </button>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                {owned ? (
+                                  <button
+                                    type="button"
+                                    disabled={active && !tryOnOverride.hairColor}
+                                    onClick={() => handleItemAction('hairColor', hc.id, 0, true)}
+                                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                                      active && !tryOnOverride.hairColor
+                                        ? 'bg-[#e6f5ee] text-[#175941]'
+                                        : 'bg-[#292130] text-white hover:bg-[#3f334a]'
+                                    }`}
+                                  >
+                                    {active && !tryOnOverride.hairColor ? 'Active' : 'Wear'}
+                                  </button>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        playBattleSfx('correct');
+                                        setTryOnOverride((prev) => ({ ...prev, hairColor: hc.id }));
+                                      }}
+                                      className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${
+                                        tryOnOverride.hairColor === hc.id
+                                          ? 'border-[#d94b75] bg-[#fff5f7] text-[#d94b75]'
+                                          : 'border-[#e6dccf] bg-[#faf6f0] text-[#5d5368] hover:border-[#d94b75]'
+                                      }`}
+                                    >
+                                      Try
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={!canAfford}
+                                      onClick={() => handleItemAction('hairColor', hc.id, hc.cost, false)}
+                                      className="rounded-lg bg-[#d94b75] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#be3b62] disabled:bg-[#d6cbbd] disabled:text-[#7f748c]"
+                                    >
+                                      {hc.cost}c
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
                           );
                         })}
                       </div>

@@ -229,7 +229,7 @@ export function AdventureMapView({
                 className="inline-flex items-center gap-2 whitespace-nowrap rounded-2xl bg-[#1e7844] px-6 py-3.5 text-base font-bold text-white shadow-md transition-transform hover:bg-[#166035] active:scale-95"
               >
                 <BookOpen className="h-5 w-5 text-[#fde68a]" />
-                Study i-Ready (+25 Coins)
+                Study i-Ready (+50 Coins)
               </button>
 
               <button
@@ -313,7 +313,10 @@ export function AdventureMapView({
             <span aria-hidden="true">·</span>
             <span className="inline-flex items-center gap-1">
               <Star className="h-3.5 w-3.5 fill-[#f59e0b] text-[#d97706]" />
-              <span className="font-num font-bold text-[#292130]">{totalStars}/36</span> Stars
+              <span className="font-num font-bold text-[#292130]">
+                {totalStars}/{ADVENTURE_LEVELS.length * 3}
+              </span>{' '}
+              Stars
             </span>
             <span aria-hidden="true">·</span>
             <span className="inline-flex items-center gap-1">
@@ -445,7 +448,7 @@ export function AdventureMapView({
               className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#1e7844]/40 bg-[#eefaf3] px-4 py-2.5 text-xs font-bold text-[#14532d] transition-colors hover:bg-[#dcfce7]"
             >
               <BookOpen className="h-4 w-4 text-[#1e7844]" />
-              Study {getPracticeModeLabel(readingProfile.practiceMode).split(' ')[0]} (+25c)
+              Study {getPracticeModeLabel(readingProfile.practiceMode).split(' ')[0]} (+50c)
             </button>
             <button
               type="button"

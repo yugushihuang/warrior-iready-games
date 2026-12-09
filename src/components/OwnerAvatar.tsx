@@ -20,20 +20,23 @@ interface OwnerAvatarProps {
     | 'customPhotoUrl'
   >;
   variant?: 'portrait' | 'full';
+  preferDollCompositor?: boolean;
   className?: string;
 }
 
 /**
- * Displays Jessica's real photo in circular portraits, our Pixar-3D feature-film Jessica
- * render for her signature classic look, and seamless composited Boutique outfits!
+ * Displays Jessica's softly AI-stylized photo in circular portraits, our Pixar-3D Jessica
+ * render for her classic den look, and seamlessly fitted Boutique outfits in the dressing room!
  */
 export function OwnerAvatar({
   profile,
   variant = 'portrait',
+  preferDollCompositor = false,
   className = 'h-full w-full',
 }: OwnerAvatarProps) {
   const realPhotoSrc = profile.customPhotoUrl || DEFAULT_JESSICA_REAL_PHOTO;
   const isClassicPixarLook =
+    !preferDollCompositor &&
     profile.topId === 'white_tee' &&
     profile.bottomId === 'denim_flare' &&
     profile.hairStyle === 'bob_bangs' &&

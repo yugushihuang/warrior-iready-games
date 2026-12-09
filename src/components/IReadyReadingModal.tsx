@@ -372,9 +372,9 @@ export function IReadyReadingModal({
             ? challengeRank?.rewardCoins || 45
             : 18
           : isDailyChallenge
-            ? 30
+            ? 50
             : context === 'practice'
-              ? 25
+              ? 50
               : 18);
 
       setFinalOutcome({ scoreDelta, totalCoins, passedChallenge });

@@ -14,9 +14,8 @@ import {
   ALL_GATE_WORDS,
   AdventureProgress,
   AdventureWord,
-  CAT_PORTRAIT_IMAGES,
 } from '../data/adventureData';
-import { DenSceneId } from '../data/catHouseData';
+import { BABY_KITTEN_IMG, DenSceneId, PIXAR_CAT_HERO_IMG } from '../data/catHouseData';
 import {
   MiniReadingChatItem,
   pickMiniReadingChat,
@@ -332,7 +331,7 @@ export function CatChatQuizModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roundNonce, sceneId, activeCat.id, isBabyKitten, practiceMode, ireadyScore]);
 
-  const catPortrait = CAT_PORTRAIT_IMAGES[activeCat.id];
+  const catPortrait = isBabyKitten ? BABY_KITTEN_IMG : PIXAR_CAT_HERO_IMG;
 
   // Brief read-first moment when each question opens so kids read before tapping
   useEffect(() => {

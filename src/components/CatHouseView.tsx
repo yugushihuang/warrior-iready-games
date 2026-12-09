@@ -53,6 +53,7 @@ import {
   GrowthStageInfo,
   OutingSceneAction,
   PET_FOODS,
+  PIXAR_CAT_HERO_IMG,
   PetFoodItem,
   PetLifeLogEntry,
 } from '../data/catHouseData';
@@ -622,7 +623,7 @@ export function CatHouseView({
       ? CAT_HOUSE_ITEMS
       : CAT_HOUSE_ITEMS.filter((item) => item.slot === slotFilter);
 
-  const portraitUrl = CAT_PORTRAIT_IMAGES[activeCat.id];
+  const portraitUrl = isBabyKitten ? BABY_KITTEN_IMG : PIXAR_CAT_HERO_IMG;
 
   return (
     <div className="relative flex h-[calc(100dvh-96px)] min-h-[540px] w-full flex-col overflow-hidden rounded-3xl border border-[#d8c8b4]/70 bg-[#231914] shadow-[0_14px_40px_rgba(32,19,12,0.22)]">

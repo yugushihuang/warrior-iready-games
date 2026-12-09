@@ -12,8 +12,13 @@ import denPlantMoonpoolImg from '../assets/images/den_plant_moonpool_17965370138
 import denTowerMoonImg from '../assets/images/den_tower_moon_1796537011067.jpg';
 import denTowerOakImg from '../assets/images/den_tower_oak_1796535601486.jpg';
 import denToyMusicboxImg from '../assets/images/den_toy_musicbox_1796537016096.jpg';
-import kittenPencilBabyImg from '../assets/images/kitten_pencil_baby_1796708543095.jpg';
 import ownerJessicaImg from '../assets/images/owner_jessica_1796537477126.jpg';
+import pixarCatEatImg from '../assets/images/pixar_cat_eat_1796533536557.jpg';
+import pixarCatHeroImg from '../assets/images/pixar_cat_hero_sit_1796599920459.jpg';
+import pixarCatIdleImg from '../assets/images/pixar_cat_idle_1796533536949.jpg';
+import pixarCatPlayImg from '../assets/images/pixar_cat_play_1796533537767.jpg';
+import pixarCatSleepImg from '../assets/images/pixar_cat_sleep_1796533538895.jpg';
+import pixarKittenBabyImg from '../assets/images/pixar_kitten_baby_1796537475738.jpg';
 import realDiveJessicaImg from '../assets/images/jessica_alpha_dive_1796759670637.jpg';
 import realJessicaPlayPoseImg from '../assets/images/jessica_pixar_play_1796712450880.jpg';
 import realJessicaStandPoseImg from '../assets/images/jessica_pixar_stand_1796712448129.jpg';
@@ -29,7 +34,12 @@ const sceneSwimJessicaImg = realSwimJessicaImg;
 const sceneWalkCatJessicaImg = realWalkCatJessicaImg;
 
 export const OWNER_JESSICA_IMG = ownerJessicaImg;
-export const BABY_KITTEN_IMG = kittenPencilBabyImg;
+export const BABY_KITTEN_IMG = pixarKittenBabyImg;
+export const PIXAR_CAT_IDLE_IMG = pixarCatIdleImg;
+export const PIXAR_CAT_HERO_IMG = pixarCatHeroImg;
+export const PIXAR_CAT_EAT_IMG = pixarCatEatImg;
+export const PIXAR_CAT_PLAY_IMG = pixarCatPlayImg;
+export const PIXAR_CAT_SLEEP_IMG = pixarCatSleepImg;
 export const REAL_JESSICA_STAND_IMG = realJessicaStandPoseImg;
 export const REAL_JESSICA_PLAY_IMG = realJessicaPlayPoseImg;
 export const GAME_PLAY_COST = 10;

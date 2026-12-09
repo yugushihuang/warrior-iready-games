@@ -1,8 +1,9 @@
-import { Sparkles } from 'lucide-react';
+import { ShieldCheck, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdventureMapView } from './components/AdventureMapView';
 import { CatHouseView } from './components/CatHouseView';
 import { CatStudioView } from './components/CatStudioView';
+import { AlphaDivingGame } from './components/games/AlphaDivingGame';
 import { BerryCakeBakeryGame } from './components/games/BerryCakeBakeryGame';
 import { CatBattleArenaGame } from './components/games/CatBattleArenaGame';
 import { FireflyPopGame } from './components/games/FireflyPopGame';
@@ -12,13 +13,21 @@ import { HerbClinicGame } from './components/games/HerbClinicGame';
 import { HerbMatchGame } from './components/games/HerbMatchGame';
 import { MemoryFlipGame } from './components/games/MemoryFlipGame';
 import { MoonpoolRhythmGame } from './components/games/MoonpoolRhythmGame';
+import { PDSTSwimRaceGame } from './components/games/PDSTSwimRaceGame';
 import { StarConstellationGame } from './components/games/StarConstellationGame';
+import { StarlightCatapultGame } from './components/games/StarlightCatapultGame';
 import { StarlightCatchGame } from './components/games/StarlightCatchGame';
 import { TreasureHuntGame } from './components/games/TreasureHuntGame';
 import { DifficultyPickerModal } from './components/DifficultyPickerModal';
 import { IReadyReadingModal } from './components/IReadyReadingModal';
 import { OwnerAvatar } from './components/OwnerAvatar';
 import { OwnerShopCategory, OwnerWardrobeModal } from './components/OwnerWardrobeModal';
+import {
+  loadParentConfig,
+  ParentControlsConfig,
+  ParentDashboardModal,
+  saveParentConfig,
+} from './components/ParentDashboardModal';
 import { ReadingSetupModal } from './components/ReadingSetupModal';
 import { WordBookView } from './components/WordBookView';
 import { WordGateModal } from './components/WordGateModal';
@@ -87,7 +96,7 @@ const DEFAULT_PROGRESS: AdventureProgress = {
     back: null,
   },
   activeKitId: null,
-  unlockedLevel: 12,
+  unlockedLevel: 15,
   completedLevels: {},
   masteredWords: {},
   seenGateWordIds: {},
@@ -103,7 +112,7 @@ const DEFAULT_PROGRESS: AdventureProgress = {
   catHouse: DEFAULT_CAT_HOUSE,
   ownerProfile: DEFAULT_OWNER_PROFILE,
   readingProfile: DEFAULT_READING_PROFILE,
-  starCoins: 20,
+  starCoins: 50,
   lang: 'en',
   gameDifficulty: 'easy',
 };
@@ -176,7 +185,7 @@ function loadProgress(): AdventureProgress {
     return {
       ...DEFAULT_PROGRESS,
       ...parsed,
-      unlockedLevel: 12,
+      unlockedLevel: 15,
       selectedCatId: resolvedCatId,
       equippedAccessories: {
         ...DEFAULT_PROGRESS.equippedAccessories,
@@ -204,6 +213,12 @@ function loadProgress(): AdventureProgress {
       catHouse: mergedHouse,
       ownerProfile: normalizeOwnerProfile(parsed.ownerProfile),
       readingProfile: normalizeReadingProfile(parsed.readingProfile),
+      // Respect Parent Controls: start every fresh login cleanly at 50 Star Coins by default!
+      starCoins: loadParentConfig().resetCoinsOnLogin
+        ? 50
+        : typeof parsed.starCoins === 'number'
+          ? Math.max(0, parsed.starCoins)
+          : 50,
       lang: 'en',
       gameDifficulty:
         parsed.gameDifficulty === 'normal' || parsed.gameDifficulty === 'hard'
@@ -257,6 +272,8 @@ export default function App() {
     cost: number;
   } | null>(null);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  const [parentOpen, setParentOpen] = useState(false);
+  const [parentConfig, setParentConfig] = useState<ParentControlsConfig>(loadParentConfig);
   const [readingSetupOpen, setReadingSetupOpen] = useState<boolean>(
     () => progress.ownerProfile.initialized
   );
@@ -287,11 +304,39 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+      const toPersist = parentConfig.resetCoinsOnLogin
+        ? { ...progress, starCoins: 50 }
+        : progress;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(toPersist));
     } catch {
       // Ignore storage quota issues
     }
-  }, [progress]);
+  }, [progress, parentConfig.resetCoinsOnLogin]);
+
+  const handleUpdateParentConfig = useCallback((next: ParentControlsConfig) => {
+    setParentConfig(next);
+    saveParentConfig(next);
+  }, []);
+
+  const handleParentSetCoins = useCallback((coins: number) => {
+    setProgress((prev) => ({ ...prev, starCoins: Math.max(0, Math.round(coins)) }));
+  }, []);
+
+  const handleParentResetAllProgress = useCallback(() => {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    setPlayingSession(null);
+    setPendingStart(null);
+    setPendingGate(null);
+    setActiveReadingSession(null);
+    setProgress(DEFAULT_PROGRESS);
+    setReadingSetupOpen(false);
+    setIsLaunchSetup(false);
+    setActiveTab('map');
+  }, []);
 
   const activeCat = getCatById(progress.selectedCatId);
   const warriorRank = getWarriorRank(
@@ -622,7 +667,7 @@ export default function App() {
       if (session.context === 'practice' || !session.level) {
         return {
           ...nextState,
-          starCoins: nextState.starCoins + 25 + result.bonusCoins,
+          starCoins: nextState.starCoins + 50 + result.bonusCoins,
           catHouse: {
             ...nextState.catHouse,
             petCare: {
@@ -940,7 +985,7 @@ export default function App() {
 
       return {
         ...prev,
-        unlockedLevel: 12,
+        unlockedLevel: 15,
         completedLevels: nextCompleted,
         masteredWords: nextMastered,
         seenGateWordIds: nextSeen,
@@ -1735,6 +1780,15 @@ export default function App() {
                 {progress.ownerProfile.name || 'Jessica'}
               </span>
             </button>
+            <button
+              type="button"
+              onClick={() => setParentOpen(true)}
+              title="Parent Controls (Grown-Up Gate)"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#e6dccf] bg-[#faf6f0] px-2.5 py-1 text-xs font-bold text-[#5d5368] transition-colors hover:border-[#6d4c9c] hover:bg-white hover:text-[#292130]"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-[#6d4c9c]" />
+              <span className="hidden sm:inline">Parent</span>
+            </button>
           </div>
         </div>
       </header>
@@ -1855,6 +1909,35 @@ export default function App() {
             )}
             {playingLevel.gameType === 'flower' && (
               <FlowerCrownWeaveGame
+                key={`${playingLevel.id}-${playingSession.runNonce}`}
+                level={playingLevel}
+                realm={getRealmById(playingLevel.realmId)}
+                onGoalReached={handleGoalReached}
+                onExit={handleCloseToMap}
+              />
+            )}
+            {playingLevel.gameType === 'swim' && (
+              <PDSTSwimRaceGame
+                key={`${playingLevel.id}-${playingSession.runNonce}`}
+                level={playingLevel}
+                realm={getRealmById(playingLevel.realmId)}
+                ownerName={progress.ownerProfile.name || 'Jessica'}
+                onGoalReached={handleGoalReached}
+                onExit={handleCloseToMap}
+              />
+            )}
+            {playingLevel.gameType === 'dive' && (
+              <AlphaDivingGame
+                key={`${playingLevel.id}-${playingSession.runNonce}`}
+                level={playingLevel}
+                realm={getRealmById(playingLevel.realmId)}
+                ownerName={progress.ownerProfile.name || 'Jessica'}
+                onGoalReached={handleGoalReached}
+                onExit={handleCloseToMap}
+              />
+            )}
+            {playingLevel.gameType === 'slingshot' && (
+              <StarlightCatapultGame
                 key={`${playingLevel.id}-${playingSession.runNonce}`}
                 level={playingLevel}
                 realm={getRealmById(playingLevel.realmId)}
@@ -2017,7 +2100,7 @@ export default function App() {
                 }}
                 className="w-full rounded-2xl bg-[#1e7844] px-5 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#166035]"
               >
-                Study i-Ready to Earn Coins (+25 Coins)
+                Study i-Ready to Earn Coins (+50 Coins)
               </button>
               <button
                 type="button"
@@ -2109,7 +2192,7 @@ export default function App() {
                 : activeReadingSession.context === 'game_gate' &&
                     activeReadingSession.level &&
                     !activeReadingSession.isDaily &&
-                    activeReadingSession.level.id < 12
+                    activeReadingSession.level.id < ADVENTURE_LEVELS.length
                   ? `Play Level ${activeReadingSession.level.id + 1}`
                   : 'Read Another Passage'
           }
@@ -2166,6 +2249,22 @@ export default function App() {
           onEquipOrBuyItem={handleEquipOrBuyOwnerItem}
           onSalonComplete={handleSalonComplete}
           onClose={() => setWardrobeOpen(false)}
+        />
+      )}
+
+      {/* Parent Controls (Grown-Up Gate: Coin Policy, Study Stats, PIN & Cache) */}
+      {parentOpen && (
+        <ParentDashboardModal
+          progress={progress}
+          parentConfig={parentConfig}
+          onUpdateParentConfig={handleUpdateParentConfig}
+          onSetStarCoins={handleParentSetCoins}
+          onUpdateReadingSettings={(score, mode) =>
+            handleSaveReadingProfile({ ireadyScore: score, practiceMode: mode })
+          }
+          onOpenMistakes={() => navigateTab('words', 'mistakes')}
+          onResetAllProgress={handleParentResetAllProgress}
+          onClose={() => setParentOpen(false)}
         />
       )}
     </div>

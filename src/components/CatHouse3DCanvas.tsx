@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import {
   AdventureProgress,
-  CAT_PORTRAIT_IMAGES,
   CompanionKitItem,
 } from '../data/adventureData';
 import {
@@ -12,6 +11,11 @@ import {
   DEN_ITEM_IMAGES,
   DenEventKind,
   DenSceneId,
+  PIXAR_CAT_EAT_IMG,
+  PIXAR_CAT_HERO_IMG,
+  PIXAR_CAT_IDLE_IMG,
+  PIXAR_CAT_PLAY_IMG,
+  PIXAR_CAT_SLEEP_IMG,
   REAL_JESSICA_PLAY_IMG,
   REAL_JESSICA_STAND_IMG,
 } from '../data/catHouseData';
@@ -209,6 +213,8 @@ function buildCutoutFromImage(img: HTMLImageElement, maxDim = 440): CutoutSprite
   let head = 0;
   let tail = 0;
 
+  // Strict pure-white studio background detector so Jessica's 3D white T-shirt,
+  // white cat fur/paws, and white cloud beds NEVER get chewed hollow by flood-fill.
   const isExteriorBg = (idx: number) => {
     const o = idx * 4;
     if (data[o + 3] < 24) return true;
@@ -216,7 +222,7 @@ function buildCutoutFromImage(img: HTMLImageElement, maxDim = 440): CutoutSprite
     const g = data[o + 1];
     const b = data[o + 2];
     const spread = Math.max(r, g, b) - Math.min(r, g, b);
-    return r > 228 && g > 228 && b > 228 && spread < 24;
+    return r > 249 && g > 249 && b > 249 && spread < 7;
   };
 
   const enqueue = (x: number, y: number) => {
@@ -247,7 +253,7 @@ function buildCutoutFromImage(img: HTMLImageElement, maxDim = 440): CutoutSprite
     if (y < ch - 1) enqueue(x, y + 1);
   }
 
-  // Soft 1px feathering on boundary pixels + compute tight opaque bounding box
+  // Soft 1px anti-halo edge feathering + compute tight opaque bounding box
   let minX = cw;
   let minY = ch;
   let maxX = 0;
@@ -262,9 +268,13 @@ function buildCutoutFromImage(img: HTMLImageElement, maxDim = 440): CutoutSprite
       const touchesBg =
         visited[idx - 1] || visited[idx + 1] || visited[idx - cw] || visited[idx + cw];
       if (touchesBg) {
-        const luma = (data[o] + data[o + 1] + data[o + 2]) / 3;
-        if (luma > 205) {
-          data[o + 3] = Math.round(a * Math.max(0.12, (255 - luma) / 52));
+        const r = data[o];
+        const g = data[o + 1];
+        const b = data[o + 2];
+        const spread = Math.max(r, g, b) - Math.min(r, g, b);
+        const luma = (r + g + b) / 3;
+        if (luma > 236 && spread < 12) {
+          data[o + 3] = Math.round(a * Math.max(0.24, (255 - luma) / 22));
         }
       }
       if (data[o + 3] > 28) {
@@ -465,10 +475,12 @@ function drawCatAccessories(
   drawW: number,
   drawH: number
 ) {
-  // Head accessory
+  const s = Math.max(0.62, Math.min(1.15, drawW / 160));
+  // Head accessory — sits snugly between the fluffy 3D cat's ears
   if (equipped.head) {
     ctx.save();
-    ctx.translate(cx, topY + drawH * 0.12);
+    ctx.translate(cx, topY + drawH * 0.11);
+    ctx.scale(s, s);
     if (equipped.head.includes('crown') || equipped.head.includes('tiara')) {
       ctx.fillStyle = '#facc15';
       ctx.strokeStyle = '#a16207';
@@ -520,10 +532,11 @@ function drawCatAccessories(
     ctx.restore();
   }
 
-  // Neck accessory
+  // Neck accessory — curves cleanly over the fluffy neck ruff
   if (equipped.neck) {
     ctx.save();
-    ctx.translate(cx, topY + drawH * 0.56);
+    ctx.translate(cx, topY + drawH * 0.52);
+    ctx.scale(s, s);
     ctx.strokeStyle = equipped.neck.includes('leaf')
       ? '#22c55e'
       : equipped.neck.includes('star')
@@ -532,13 +545,13 @@ function drawCatAccessories(
     ctx.lineWidth = 5;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(0, -8, Math.max(16, drawW * 0.22), 0.28 * Math.PI, 0.72 * Math.PI);
+    ctx.arc(0, -8, 28, 0.28 * Math.PI, 0.72 * Math.PI);
     ctx.stroke();
     ctx.fillStyle = '#fde047';
     ctx.strokeStyle = '#b45309';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(0, Math.max(11, drawW * 0.14), 5.5, 0, Math.PI * 2);
+    ctx.arc(0, 20, 5.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
@@ -1601,29 +1614,45 @@ export function CatHouse3DCanvas({
         });
       }
 
-      // 4c. Main Active Warrior Cat (or Baby Kitten!)
+      // 4c. Main Active Warrior Cat (Realistic 3D-Fur Pixar Cat & Baby Kitten!)
       drawList.push({
         y: sim.catY,
         draw: () => {
-          const catSrc = p.isBabyKitten
-            ? BABY_KITTEN_IMG
-            : CAT_PORTRAIT_IMAGES[p.activeCat.id] || BABY_KITTEN_IMG;
-          const spr = getCutoutSprite(catSrc, 420);
+          const isEatingPose = sim.catAction === 'eat';
+          const isSleepingPose = sim.catAction === 'nap';
+          const isPlayPose =
+            sim.catAction === 'play' ||
+            sim.catAction === 'dance' ||
+            sim.catAction === 'dive';
+
+          const catSrc = isEatingPose
+            ? PIXAR_CAT_EAT_IMG
+            : isSleepingPose
+              ? PIXAR_CAT_SLEEP_IMG
+              : isPlayPose
+                ? PIXAR_CAT_PLAY_IMG
+                : p.isBabyKitten
+                  ? BABY_KITTEN_IMG
+                  : sim.catBounce > 0.05
+                    ? PIXAR_CAT_HERO_IMG
+                    : PIXAR_CAT_IDLE_IMG;
+
+          const spr = getCutoutSprite(catSrc, 460);
           if (!spr) return;
 
-          const growthMult = p.isBabyKitten ? 0.72 : Math.max(0.75, Math.min(1.12, p.catGrowthScale));
-          const baseH = h * 0.29 * growthMult;
+          const growthMult = p.isBabyKitten ? 0.78 : Math.max(0.8, Math.min(1.12, p.catGrowthScale));
+          const poseScale = isSleepingPose ? 0.76 : isEatingPose ? 0.92 : isPlayPose ? 1.04 : 1;
+          const baseH = h * 0.29 * growthMult * poseScale;
           const isSwimming = p.activeScene === 'swim' || (p.activeScene === 'dive' && sim.catAction !== 'dive');
-          const walkHop = isCatWalking ? Math.abs(Math.sin(t * 12)) * 12 : 0;
-          const danceHop = sim.catAction === 'dance' ? Math.abs(Math.sin(t * 9)) * 26 : 0;
-          const playHop = sim.catBounce > 0 ? Math.sin(sim.catBounce * Math.PI) * 26 : 0;
+          const walkHop = isCatWalking ? Math.abs(Math.sin(t * 12)) * 10 : 0;
+          const danceHop = sim.catAction === 'dance' ? Math.abs(Math.sin(t * 9)) * 22 : 0;
+          const playHop = sim.catBounce > 0 ? Math.sin(sim.catBounce * Math.PI) * 24 : 0;
           const swimBob = isSwimming ? Math.sin(t * 3.1) * 6 : 0;
           const totalLift = walkHop + danceHop + playHop + diveArcLift - swimBob;
 
-          const squashY =
-            sim.catAction === 'nap'
-              ? 0.86 + Math.sin(t * 1.8) * 0.03
-              : 1 + Math.sin(t * 3.2) * 0.022 + (playHop > 8 ? 0.06 : 0);
+          const squashY = isSleepingPose
+            ? 0.96 + Math.sin(t * 1.8) * 0.025
+            : 1 + Math.sin(t * 3.2) * 0.02 + (playHop > 8 ? 0.05 : 0);
           const squashX = 2 - squashY;
 
           const dh = baseH * squashY;
@@ -1661,9 +1690,9 @@ export function CatHouse3DCanvas({
             ctx.stroke();
           } else {
             const shadowScale = Math.max(0.45, 1 - totalLift / 220);
-            ctx.fillStyle = 'rgba(24, 14, 9, 0.28)';
+            ctx.fillStyle = 'rgba(24, 14, 9, 0.26)';
             ctx.beginPath();
-            ctx.ellipse(cx, by - 4, dw * 0.38 * shadowScale, 10 * shadowScale, 0, 0, Math.PI * 2);
+            ctx.ellipse(cx, by - 4, dw * 0.36 * shadowScale, 10 * shadowScale, 0, 0, Math.PI * 2);
             ctx.fill();
           }
 
@@ -1675,15 +1704,24 @@ export function CatHouse3DCanvas({
             ctx.scale(diveTuckScale, diveTuckScale);
             ctx.translate(0, dh * 0.5);
           } else if (sim.catAction === 'dance') {
-            ctx.rotate(Math.sin(t * 9) * 0.14);
+            ctx.rotate(Math.sin(t * 9) * 0.1);
           } else if (isCatWalking) {
-            ctx.rotate(Math.sin(t * 12) * 0.06);
-          } else if (sim.catAction === 'eat') {
-            ctx.rotate(Math.sin(t * 10) * 0.07);
+            ctx.rotate(Math.sin(t * 12) * 0.05);
+          } else if (isEatingPose) {
+            ctx.rotate(Math.sin(t * 8) * 0.03);
+          }
+
+          // Flip cleanly when walking/playing left vs right
+          if ((isCatWalking || isPlayPose) && sim.catFacing < 0 && diveRot === 0) {
+            ctx.scale(-1, 1);
           }
 
           ctx.drawImage(spr.canvas, -dw / 2, -dh, dw, dh);
-          drawCatAccessories(ctx, p.equipped, 0, -dh, dw, dh);
+
+          // Only attach upright head/neck accessories on upright sitting poses
+          if (!isEatingPose && !isSleepingPose && !isPlayPose) {
+            drawCatAccessories(ctx, p.equipped, 0, -dh, dw, dh);
+          }
           ctx.restore();
 
           // Subtle turquoise water shimmer across lower paws when in PDST pool or Alpha diving well
@@ -1696,21 +1734,6 @@ export function CatHouse3DCanvas({
             ctx.fillStyle = wg;
             ctx.beginPath();
             ctx.ellipse(cx, by - 8, dw * 0.52, 13, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-          }
-
-          // Food bowl when eating!
-          if (sim.catAction === 'eat') {
-            ctx.save();
-            ctx.translate(cx + dw * 0.42, by - 8);
-            ctx.fillStyle = sim.foodColor;
-            ctx.beginPath();
-            ctx.ellipse(0, 0, 24, 10, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#fff7ed';
-            ctx.beginPath();
-            ctx.ellipse(0, -4, 19, 6, 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
           }
@@ -1792,21 +1815,21 @@ export function CatHouse3DCanvas({
         });
       }
 
-      // 4e. Visiting Guest Clanmates (Den only)
+      // 4e. Visiting Guest Clanmates (Den only — realistic 3D Pixar sprites!)
       if (p.activeScene === 'den') {
         const guestSpots = [
           { x: 0.17, y: 0.8 },
           { x: 0.83, y: 0.8 },
         ];
-        p.guestCats.slice(0, 2).forEach((gCat, idx) => {
+        p.guestCats.slice(0, 2).forEach((_gCat, idx) => {
           const gs = guestSpots[idx];
           drawList.push({
             y: gs.y,
             draw: () => {
-              const gSrc = CAT_PORTRAIT_IMAGES[gCat.id] || BABY_KITTEN_IMG;
+              const gSrc = idx === 0 ? PIXAR_CAT_HERO_IMG : PIXAR_CAT_IDLE_IMG;
               const spr = getCutoutSprite(gSrc, 320);
               if (!spr) return;
-              const dh = h * 0.23;
+              const dh = h * 0.22;
               const dw = (spr.w / spr.h) * dh;
               const cx = gs.x * w - sim.parallaxX * 0.3;
               const by = gs.y * h - sim.parallaxY * 0.2;
@@ -1814,9 +1837,13 @@ export function CatHouse3DCanvas({
                 sim.catAction === 'dance' ? Math.abs(Math.sin(t * 8 + idx)) * 18 : Math.sin(t * 2.5 + idx) * 2;
               ctx.fillStyle = 'rgba(24, 14, 9, 0.22)';
               ctx.beginPath();
-              ctx.ellipse(cx, by - 3, dw * 0.36, 8, 0, 0, Math.PI * 2);
+              ctx.ellipse(cx, by - 3, dw * 0.34, 8, 0, 0, Math.PI * 2);
               ctx.fill();
-              ctx.drawImage(spr.canvas, cx - dw / 2, by - dh - Math.max(0, bounce), dw, dh);
+              ctx.save();
+              ctx.translate(cx, by - Math.max(0, bounce));
+              if (idx === 1) ctx.scale(-1, 1);
+              ctx.drawImage(spr.canvas, -dw / 2, -dh, dw, dh);
+              ctx.restore();
             },
           });
         });

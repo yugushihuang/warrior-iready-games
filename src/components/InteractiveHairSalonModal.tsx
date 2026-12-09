@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { CAT_PORTRAIT_IMAGES } from '../data/adventureData';
+import { PIXAR_CAT_HERO_IMG } from '../data/catHouseData';
 import { OwnerProfile } from '../data/ownerAvatarData';
 import { WarriorCat } from '../types';
 import { playBattleSfx } from '../utils/audioAndIcon';
@@ -286,23 +286,23 @@ function buildInitialStrands(subject: SalonSubject, catColor: string): HairStran
       });
     }
   } else {
-    // Fluffy Warrior Cat Grooming Mane, Crown Tufts & Cheek Fluff!
-    for (let i = 0; i < 14; i++) {
-      const t = i / 13;
-      const anchorX = 0.34 + t * 0.32;
-      const anchorY = 0.26 + Math.abs(t - 0.5) * 0.05;
+    // Fluffy 3D Cat Crown Tufts & Outer Cheek/Neck Ruff (keeps emerald eyes & pink nose 100% clear!)
+    for (let i = 0; i < 12; i++) {
+      const t = i / 11;
+      const anchorX = 0.39 + t * 0.22;
+      const anchorY = 0.22 + Math.abs(t - 0.5) * 0.04;
       strands.push({
         id: id++,
         zone: 'crown',
         anchorX,
         anchorY,
-        baseAngle: (t - 0.5) * 0.9,
-        length: 56 + (i % 3) * 14,
-        minLength: 18,
-        maxLength: 115,
-        thickness: 12,
-        color: baseColor,
-        curl: 0.22,
+        baseAngle: (t - 0.5) * 1.15,
+        length: 34 + (i % 3) * 8,
+        minLength: 14,
+        maxLength: 74,
+        thickness: 9,
+        color: '#d97736',
+        curl: 0.2,
         wetness: 0,
         foam: 0,
         sway: 0,
@@ -313,25 +313,25 @@ function buildInitialStrands(subject: SalonSubject, catColor: string): HairStran
     for (let i = 0; i < 16; i++) {
       const isLeft = i < 8;
       const k = isLeft ? i : i - 8;
-      const anchorX = isLeft ? 0.31 + (k % 3) * 0.02 : 0.65 + (k % 3) * 0.02;
-      const anchorY = 0.44 + k * 0.025;
+      const anchorX = isLeft ? 0.28 + (k % 2) * 0.02 : 0.70 - (k % 2) * 0.02;
+      const anchorY = 0.45 + k * 0.026;
       strands.push({
         id: id++,
         zone: isLeft ? 'left' : 'right',
         anchorX,
         anchorY,
-        baseAngle: isLeft ? 0.45 + k * 0.05 : -0.45 - k * 0.05,
-        length: 62 + (k % 3) * 12,
-        minLength: 20,
-        maxLength: 120,
-        thickness: 13,
-        color: baseColor,
-        curl: 0.18,
+        baseAngle: isLeft ? 0.58 + k * 0.05 : -0.58 - k * 0.05,
+        length: 48 + (k % 3) * 10,
+        minLength: 18,
+        maxLength: 92,
+        thickness: 11,
+        color: k > 4 ? '#f5d0a9' : '#d97736',
+        curl: 0.16,
         wetness: 0,
         foam: 0,
         sway: 0,
         swayVel: 0,
-        layer: 'front',
+        layer: 'back',
       });
     }
   }
@@ -386,7 +386,7 @@ export function InteractiveHairSalonModal({
     const src =
       subject === 'jessica'
         ? ownerProfile.customPhotoUrl || DEFAULT_JESSICA_SALON_PHOTO
-        : CAT_PORTRAIT_IMAGES[activeCat.id] || DEFAULT_JESSICA_SALON_PHOTO;
+        : PIXAR_CAT_HERO_IMG;
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
@@ -867,7 +867,18 @@ export function InteractiveHairSalonModal({
             headRy * 2.08
           );
         } else {
-          ctx.drawImage(img, cx - headRx * 1.15, cy - headRy * 1.08, headRx * 2.3, headRy * 2.2);
+          // Focus cleanly on the 3D fluffy cat's face & chest ruff with natural proportions
+          ctx.drawImage(
+            img,
+            iw * 0.12,
+            ih * 0.02,
+            iw * 0.76,
+            ih * 0.76,
+            cx - headRx * 1.12,
+            cy - headRy * 0.98,
+            headRx * 2.24,
+            headRy * 2.02
+          );
         }
         ctx.restore();
       }

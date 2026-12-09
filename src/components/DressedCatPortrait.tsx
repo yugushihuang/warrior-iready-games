@@ -1,6 +1,5 @@
-import { CAT_PORTRAIT_IMAGES } from '../data/adventureData';
+import { PIXAR_CAT_HERO_IMG } from '../data/catHouseData';
 import { WarriorCat } from '../types';
-import { CatAvatar } from './CatAvatar';
 
 interface DressedCatPortraitProps {
   cat: WarriorCat;
@@ -17,10 +16,7 @@ export function DressedCatPortrait({
   cat,
   equipped,
   className = 'w-28 h-28',
-  variant = 'portrait',
 }: DressedCatPortraitProps) {
-  const pencilImg = CAT_PORTRAIT_IMAGES[cat.id];
-
   return (
     <div className={`relative inline-block shrink-0 select-none ${className}`}>
       {/* Back Accessory Layer */}
@@ -70,21 +66,17 @@ export function DressedCatPortrait({
         </svg>
       )}
 
-      {/* Colored-Pencil Cat Portrait (matches attached naturalist reference style) */}
-      {pencilImg ? (
-        <div className="relative z-10 h-full w-full overflow-hidden rounded-full border-2 border-[#e6dccf] bg-white shadow-xs">
-          <img
-            src={pencilImg}
-            alt={`${cat.name} of ${cat.clan}`}
-            referrerPolicy="no-referrer"
-            className="h-full w-full object-contain p-1"
-          />
-        </div>
-      ) : (
-        <CatAvatar cat={cat} className="relative z-10 w-full h-full" variant={variant} />
-      )}
+      {/* Realistic 3D-Fur Pixar Cat Portrait */}
+      <div className="relative z-10 h-full w-full overflow-hidden rounded-full border-2 border-[#e6dccf] bg-white shadow-xs">
+        <img
+          src={PIXAR_CAT_HERO_IMG}
+          alt={`${cat.name} of ${cat.clan}`}
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-contain object-center p-1"
+        />
+      </div>
 
-      {/* Front Wearable Accessories aligned to the colored-pencil cat's head & neck */}
+      {/* Front Wearable Accessories aligned cleanly to the centered 3D cat's head & neck */}
       <svg
         viewBox="0 0 220 220"
         className="pointer-events-none absolute inset-0 z-20 w-full h-full overflow-visible"
@@ -92,7 +84,7 @@ export function DressedCatPortrait({
       >
         {/* HEAD: Daisy Flower Crown (sits naturally between the ears on the forehead) */}
         {equipped.head === 'daisy_crown' && (
-          <g transform="translate(144, 42) scale(0.76)">
+          <g transform="translate(110, 34) scale(0.76)">
             <path
               d="M -38 8 Q 0 -6 38 8"
               fill="none"
@@ -123,7 +115,7 @@ export function DressedCatPortrait({
 
         {/* HEAD: Cherry Blossom Halo */}
         {equipped.head === 'blossom_halo' && (
-          <g transform="translate(144, 40) scale(0.78)">
+          <g transform="translate(110, 32) scale(0.78)">
             <path
               d="M -40 10 Q 0 -8 40 10"
               fill="none"
@@ -151,7 +143,7 @@ export function DressedCatPortrait({
 
         {/* HEAD: Starlight Tiara */}
         {equipped.head === 'starlight_tiara' && (
-          <g transform="translate(144, 38) scale(0.78)">
+          <g transform="translate(110, 30) scale(0.78)">
             <path
               d="M -32 10 L -22 -10 L -8 2 L 0 -20 L 8 2 L 22 -10 L 32 10 Q 0 4 -32 10 Z"
               fill="#fbbf24"
@@ -167,7 +159,7 @@ export function DressedCatPortrait({
 
         {/* NECK: Golden Bell Collar */}
         {equipped.neck === 'bell_collar' && (
-          <g transform="translate(144, 122) scale(0.82)">
+          <g transform="translate(110, 130) scale(0.84)">
             <path
               d="M -34 -4 Q 0 10 34 -4"
               fill="none"
@@ -182,7 +174,7 @@ export function DressedCatPortrait({
 
         {/* NECK: Butterfly Ribbon Bow */}
         {equipped.neck === 'butterfly_bow' && (
-          <g transform="translate(144, 126) scale(0.85)">
+          <g transform="translate(110, 134) scale(0.86)">
             <path
               d="M 0 0 C -18 -14, -26 6, -4 6 C -22 14, -12 22, 0 6 Z"
               fill="#f472b6"
@@ -201,7 +193,7 @@ export function DressedCatPortrait({
 
         {/* NECK: Moonstone Pendant */}
         {equipped.neck === 'moonstone_pendant' && (
-          <g transform="translate(144, 124) scale(0.82)">
+          <g transform="translate(110, 132) scale(0.84)">
             <path
               d="M -32 -4 Q 0 10 32 -4"
               fill="none"

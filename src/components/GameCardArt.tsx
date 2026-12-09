@@ -565,5 +565,120 @@ export function GameCardArt({ gameType, className = 'h-full w-full' }: GameCardA
           </text>
         </svg>
       );
+
+    // 13. PDST 50M SWIM SPRINT
+    case 'swim':
+      return (
+        <svg viewBox="0 0 360 170" className={className} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <linearGradient id="poolArtBg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#0284c7" />
+              <stop offset="50%" stopColor="#0ea5e9" />
+              <stop offset="100%" stopColor="#0369a1" />
+            </linearGradient>
+          </defs>
+          <rect width="360" height="170" fill="url(#poolArtBg)" />
+          {/* Pool lane T-lines */}
+          <rect x="28" y="42" width="304" height="5" fill="#0f172a" opacity="0.35" />
+          <rect x="28" y="88" width="304" height="5" fill="#0f172a" opacity="0.35" />
+          <rect x="28" y="134" width="304" height="5" fill="#0f172a" opacity="0.35" />
+          {/* Lane ropes */}
+          {[66, 112].map((ry) => (
+            <line key={ry} x1="0" y1={ry} x2="360" y2={ry} stroke="#ffffff" strokeWidth="4" strokeDasharray="10 6" />
+          ))}
+          {/* Yellow touch wall */}
+          <rect x="348" y="0" width="12" height="170" fill="#facc15" />
+          {/* Swimmer wake & Jessica in pink cap */}
+          <polygon points="212,86 112,72 112,102" fill="#fef08a" opacity="0.45" />
+          <ellipse cx="212" cy="88" rx="22" ry="10" fill="#0f766e" />
+          <rect x="202" y="85" width="18" height="6" fill="#fde047" />
+          <circle cx="238" cy="88" r="11" fill="#ec4899" />
+          <rect x="242" y="82" width="5" height="12" rx="2" fill="#0f172a" />
+          {/* Bubbles */}
+          <circle cx="174" cy="82" r="5" fill="#e0f2fe" opacity="0.85" />
+          <circle cx="155" cy="95" r="4" fill="#fde047" opacity="0.9" />
+          <circle cx="136" cy="85" r="3.5" fill="#ffffff" opacity="0.8" />
+          {/* PDST badge */}
+          <rect x="14" y="12" width="112" height="24" rx="8" fill="#0f172a" opacity="0.82" />
+          <text x="70" y="28" textAnchor="middle" fill="#fde047" fontWeight="800" fontSize="11" fontFamily="Plus Jakarta Sans, system-ui, sans-serif">
+            PDST 50m SPRINT
+          </text>
+        </svg>
+      );
+
+    // 14. ALPHA SPRINGBOARD DIVING
+    case 'dive':
+      return (
+        <svg viewBox="0 0 360 170" className={className} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <linearGradient id="diveSkyBg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#e0f2fe" />
+              <stop offset="68%" stopColor="#bae6fd" />
+              <stop offset="100%" stopColor="#0284c7" />
+            </linearGradient>
+          </defs>
+          <rect width="360" height="170" fill="url(#diveSkyBg)" />
+          {/* Deep pool water */}
+          <rect x="0" y="122" width="360" height="48" fill="#0284c7" />
+          <path d="M 0 122 Q 45 116 90 122 T 180 122 T 270 122 T 360 122" fill="none" stroke="#ffffff" strokeWidth="3" opacity="0.8" />
+          {/* 1m Duraflex Springboard */}
+          <rect x="0" y="90" width="52" height="40" fill="#475569" />
+          <path d="M 18 90 Q 76 86 116 92" fill="none" stroke="#1e293b" strokeWidth="8" strokeLinecap="round" />
+          <path d="M 20 87 Q 76 83 114 89" fill="none" stroke="#38bdf8" strokeWidth="3.5" strokeLinecap="round" />
+          {/* Arc & Tucking Diver */}
+          <path d="M 118 82 Q 196 14 256 118" fill="none" stroke="#0284c7" strokeWidth="2.5" strokeDasharray="6 6" opacity="0.65" />
+          <g transform="translate(202, 52) rotate(32)">
+            <circle cx="0" cy="4" r="15" fill="#0f766e" />
+            <circle cx="-5" cy="-11" r="9" fill="#f6d5b8" />
+            <circle cx="-12" cy="-13" r="4.5" fill="#ec4899" />
+            <circle cx="0" cy="0" r="24" fill="none" stroke="#fde047" strokeWidth="2.5" strokeDasharray="8 5" />
+          </g>
+          {/* Judge 9.5 card */}
+          <rect x="278" y="16" width="66" height="42" rx="10" fill="#ffffff" stroke="#0284c7" strokeWidth="2.5" />
+          <text x="311" y="31" textAnchor="middle" fill="#64748b" fontWeight="800" fontSize="9" fontFamily="Plus Jakarta Sans, system-ui, sans-serif">
+            201C · 104C
+          </text>
+          <text x="311" y="50" textAnchor="middle" fill="#0284c7" fontWeight="900" fontSize="18" fontFamily="Plus Jakarta Sans, system-ui, sans-serif">
+            9.5
+          </text>
+        </svg>
+      );
+
+    // 15. STARCLAN YARN SLINGSHOT
+    case 'slingshot':
+      return (
+        <svg viewBox="0 0 360 170" className={className} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <linearGradient id="slingSkyBg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#7dd3fc" />
+              <stop offset="75%" stopColor="#fef3c7" />
+              <stop offset="100%" stopColor="#fde68a" />
+            </linearGradient>
+          </defs>
+          <rect width="360" height="170" fill="url(#slingSkyBg)" />
+          {/* Meadow ground */}
+          <rect x="0" y="142" width="360" height="28" fill="#16a34a" />
+          {/* Wooden Slingshot */}
+          <path d="M 76 146 L 76 112 L 66 94 M 76 112 L 86 94" fill="none" stroke="#78350f" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
+          {/* Elastic + Dotted Arc */}
+          <line x1="66" y1="96" x2="48" y2="108" stroke="#e11d48" strokeWidth="3.5" />
+          <line x1="86" y1="96" x2="48" y2="108" stroke="#be123c" strokeWidth="3.5" />
+          <path d="M 54 104 Q 152 24 248 84" fill="none" stroke="#ffffff" strokeWidth="3" strokeDasharray="6 6" />
+          {/* Pink Star-Yarn Ball */}
+          <circle cx="48" cy="108" r="14" fill="#ec4899" stroke="#831843" strokeWidth="2.5" />
+          <text x="48" y="113" textAnchor="middle" fill="#fde047" fontWeight="900" fontSize="14">★</text>
+          {/* Wooden Fort Tower & Golden Star Jars */}
+          <rect x="228" y="96" width="14" height="46" rx="2" fill="#d97706" stroke="#78350f" strokeWidth="2" />
+          <rect x="296" y="96" width="14" height="46" rx="2" fill="#d97706" stroke="#78350f" strokeWidth="2" />
+          <rect x="222" y="82" width="94" height="14" rx="2" fill="#d97706" stroke="#78350f" strokeWidth="2" />
+          {/* Berry Pop Barrel */}
+          <rect x="256" y="112" width="26" height="30" rx="6" fill="#e11d48" stroke="#881337" strokeWidth="2" />
+          <text x="269" y="131" textAnchor="middle" fill="#fef08a" fontWeight="800" fontSize="9">POP!</text>
+          {/* Golden Star Jar on top */}
+          <rect x="256" y="52" width="26" height="30" rx="7" fill="#fef08a" stroke="#ca8a04" strokeWidth="2.5" />
+          <rect x="262" y="47" width="14" height="6" fill="#92400e" />
+          <text x="269" y="73" textAnchor="middle" fill="#d97706" fontWeight="900" fontSize="16">★</text>
+        </svg>
+      );
   }
 }

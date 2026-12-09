@@ -1414,7 +1414,7 @@ export function WordGateModal({
                   ? 'Back to Clan Den!'
                   : isDailyChallenge
                     ? 'Daily Challenge Conquered!'
-                    : level.id < 12
+                    : level.id < 15
                       ? `Level ${level.id + 1} Unlocked!`
                       : 'StarClan Champion!'}
             </h3>
@@ -1495,7 +1495,7 @@ export function WordGateModal({
                 </button>
               ) : (
                 !isDailyChallenge &&
-                level.id < 12 && (
+                level.id < 15 && (
                   <button
                     type="button"
                     onClick={onGoNextLevel}
